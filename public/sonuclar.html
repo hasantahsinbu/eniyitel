@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Sonuçlar — En İyi Tel</title>
+  <meta name="description" content="Bütçene, markana ve ihtiyaçlarına göre internetten canlı taranan telefonların en iyi eşleşmeleri.">
+  <meta name="theme-color" content="#070a10">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Sora:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body data-page="results">
+
+<!-- SVG ikon kütüphanesi -->
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.9 5.3L19 10l-5.1 1.7L12 17l-1.9-5.3L5 10l5.1-1.7L12 3z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></symbol>
+  <symbol id="i-battery" viewBox="0 0 24 24"><rect x="2" y="7" width="17" height="10" rx="2.5"/><path d="M22 10.5v3"/><path d="M10.5 9l-2 3.5h3L9.5 15.5"/></symbol>
+  <symbol id="i-chip" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 2.5V5M14 2.5V5M10 19v2.5M14 19v2.5M2.5 10H5M2.5 14H5M19 10h2.5M19 14h2.5"/></symbol>
+  <symbol id="i-gamepad" viewBox="0 0 24 24"><path d="M7 7h10a4 4 0 0 1 4 4l-.6 4.2a2.4 2.4 0 0 1-4.3 1L14.6 15H9.4l-1.5 1.2a2.4 2.4 0 0 1-4.3-1L3 11a4 4 0 0 1 4-4z"/><path d="M7 10.5h3M8.5 9v3"/><circle cx="15.5" cy="10.5" r=".9" fill="currentColor" stroke="none"/><circle cx="17.5" cy="13" r=".9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-display" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10.5 18.3h3"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2.5L4.5 14H11l-1 7.5L19 10h-6.5l.5-7.5z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v5h-5"/></symbol>
+  <symbol id="i-feather" viewBox="0 0 24 24"><path d="M20.2 3.8a5.5 5.5 0 0 0-7.8 0L5 11.2V19h7.8l7.4-7.4a5.5 5.5 0 0 0 0-7.8z"/><path d="M16 8L2 22"/><path d="M17.5 15H9"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M20.6 13.4L11 3.8H4v7l9.6 9.6a2 2 0 0 0 2.8 0l4.2-4.2a2 2 0 0 0 0-2.8z"/><circle cx="7.6" cy="7.6" r="1.2"/></symbol>
+  <symbol id="i-storage" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/><path d="M4 11.5v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2.5l8 3v6c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10v-6l8-3z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></symbol>
+  <symbol id="i-speaker" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><circle cx="12" cy="14.5" r="3.5"/><circle cx="12" cy="7" r="1.2"/></symbol>
+  <symbol id="i-balance" viewBox="0 0 24 24"><path d="M12 3v18M7 21h10M4 7h16M6 7l-3 6a3.5 3.5 0 0 0 6 0L6 7zM18 7l-3 6a3.5 3.5 0 0 0 6 0l-3-6z"/></symbol>
+  <symbol id="i-briefcase" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/></symbol>
+  <symbol id="i-weight" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><path d="M6.5 8h11l3.5 12H3L6.5 8z"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-compare" viewBox="0 0 24 24"><path d="M8 4L4 8l4 4M4 8h16M16 20l4-4-4-4M20 16H4"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.5v.01"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c3 3 3 16 0 19M12 2.5c-3 3-3 16 0 19"/></symbol>
+  <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0V4z"/><path d="M8 5H5v2a3 3 0 0 0 3 3M16 5h3v2a3 3 0 0 1-3 3M12 13v4M8 20h8M9 17h6v3H9z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+  <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/><path d="M4 11.5v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.5l9.5 17h-19L12 3.5z"/><path d="M12 10v4.5M12 17.5v.01"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-logo" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="3"/><path d="M10.5 5.6h3"/><path d="M12 9.4l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1 1-2.5z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-shop" viewBox="0 0 24 24"><path d="M3 9l1.5-5h15L21 9M4 9v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9M3 9h18M9 20v-6h6v6"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-2.9-5.3 2.9 1.1-6L3.4 9.8l6-.8L12 3.5z"/></symbol>
+</svg>
+
+<header class="site-header">
+  <div class="container header-inner">
+    <a class="logo" href="index.html" aria-label="En İyi Tel ana sayfa">
+      <span class="logo-mark"><svg class="ic ic-fill"><use href="#i-logo"/></svg></span>
+      <span class="logo-text">En İyi <b>Tel</b></span>
+    </a>
+    <nav class="nav" aria-label="Ana menü">
+      <a href="index.html#bul">Telefon Bul</a>
+      <a href="index.html#nasil">Nasıl Çalışır?</a>
+      <a href="index.html#kaynaklar">Kaynaklar</a>
+    </nav>
+    <div class="live-pill" title="Telefon verileri ve fiyatlar internetten canlı çekilir">
+      <span class="pulse"></span> Canlı veri
+    </div>
+  </div>
+</header>
+
+<main id="top" class="results-page">
+  <!-- SONUÇ SAYFASI BAŞLIĞI + ARANAN KRİTERLER -->
+  <section class="results-hero">
+    <div class="hero-bg" aria-hidden="true">
+      <div class="orb orb-1"></div>
+      <div class="orb orb-2"></div>
+    </div>
+    <div class="container">
+      <div class="eyebrow"><span class="dot"></span> İnternetten canlı tarama · GSMArena + Akakçe</div>
+      <h1>Sana en uygun <span class="grad">telefonlar</span></h1>
+      <p class="lead">Seçtiğin kriterlere göre telefonlar internetten taranıyor; teknik özellikler ve güncel Türkiye fiyatları karşılaştırılıp en iyi eşleşmeler sıralanıyor.</p>
+      <div class="criteria-bar" aria-label="Arama kriterleri">
+        <div class="criteria-chips" id="criteria-chips"></div>
+        <div class="criteria-actions">
+          <a class="btn-primary btn-sm" id="edit-search-btn" href="index.html#bul"><svg class="ic"><use href="#i-search"/></svg> Aramayı Değiştir</a>
+          <a class="btn-ghost btn-sm" id="new-search-btn" href="index.html#bul"><svg class="ic"><use href="#i-refresh"/></svg> Yeni Arama</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CANLI TARAMA -->
+  <section id="scan" class="scan-section" aria-live="polite">
+    <div class="container">
+      <div class="scan-card">
+        <div class="scan-top">
+          <div class="radar" aria-hidden="true">
+            <div class="radar-ring"></div>
+            <div class="radar-ring r2"></div>
+            <div class="radar-sweep"></div>
+            <svg class="ic radar-icon"><use href="#i-display"/></svg>
+          </div>
+          <div class="scan-head">
+            <div class="eyebrow small">İnternetten canlı tarama</div>
+            <h2 id="scan-title">Telefonlar taranıyor…</h2>
+            <p id="scan-message">Bağlanıyor…</p>
+            <div class="progress"><div class="progress-bar" id="scan-bar"></div></div>
+            <div class="scan-meta">
+              <span id="scan-step-label">Adım 1 / 3 · Adayları topla</span>
+              <span id="scan-counter"></span>
+            </div>
+          </div>
+        </div>
+
+        <ol class="scan-steps" id="scan-steps">
+          <li data-step="discover"><span class="st-dot"><svg class="ic"><use href="#i-globe"/></svg></span><div><b>1. Adayları topla</b><small>GSMArena marka listeleri</small></div></li>
+          <li data-step="enrich"><span class="st-dot"><svg class="ic"><use href="#i-tag"/></svg></span><div><b>2. Fiyat &amp; özellikleri çek</b><small>Akakçe fiyatları + GSMArena detayları</small></div></li>
+          <li data-step="score"><span class="st-dot"><svg class="ic"><use href="#i-trophy"/></svg></span><div><b>3. Puanla &amp; sırala</b><small>Kriterlerine göre en iyi eşleşme</small></div></li>
+        </ol>
+
+        <div class="scan-live">
+          <div class="scan-now" id="scan-now"><span class="now-dot"></span><span id="scan-now-text">Hazırlanıyor…</span></div>
+          <div class="ticker" id="scan-ticker"></div>
+        </div>
+        <div class="scan-warnings hidden" id="scan-warnings"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SONUÇLAR -->
+  <section id="results" class="results hidden">
+    <div class="container">
+      <p class="results-sub" id="results-sub"></p>
+
+      <div id="podium" class="podium"></div>
+
+      <div id="empty-state" class="empty hidden">
+        <div class="empty-icon"><svg class="ic"><use href="#i-search"/></svg></div>
+        <h3>Kriterlere uygun telefon bulamadık</h3>
+        <p id="empty-text">Bütçe aralığını genişletmeyi ya da marka seçimini kaldırmayı dene.</p>
+        <div class="empty-actions">
+          <button type="button" class="btn-primary btn-sm" id="empty-widen">Bütçeyi %25 genişlet ve tekrar dene</button>
+          <button type="button" class="btn-ghost btn-sm" id="empty-clear">Marka seçimini temizle</button>
+        </div>
+      </div>
+
+      <div id="all-results" class="all-results hidden">
+        <div class="list-head">
+          <h3>Tüm eşleşmeler <span id="result-count" class="count-pill"></span></h3>
+          <label class="select-wrap">
+            <span>Sırala</span>
+            <select id="sort-select" aria-label="Sonuçları sırala">
+              <option value="match">Uyum puanı (en yüksek)</option>
+              <option value="price-asc">Fiyat (artan)</option>
+              <option value="price-desc">Fiyat (azalan)</option>
+              <option value="value">Fiyat/performans</option>
+              <option value="performance">Performans</option>
+              <option value="camera">Kamera</option>
+              <option value="battery">Batarya</option>
+              <option value="display">Ekran</option>
+              <option value="new">En yeni</option>
+            </select>
+          </label>
+        </div>
+        <div id="result-list" class="result-list"></div>
+
+        <details class="compare-inline" id="compare-inline">
+          <summary><span><svg class="ic"><use href="#i-compare"/></svg> İlk 3 telefonu yan yana karşılaştır</span><svg class="ic chev"><use href="#i-chevron"/></svg></summary>
+          <div class="compare-scroll" id="compare-inline-body"></div>
+        </details>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <div class="logo small">
+      <span class="logo-mark"><svg class="ic ic-fill"><use href="#i-logo"/></svg></span>
+      <span class="logo-text">En İyi <b>Tel</b></span>
+    </div>
+    <p>Bütçene, markana ve ihtiyacına göre telefon seçmeni kolaylaştıran bağımsız bir karşılaştırma aracı.</p>
+    <span class="footer-meta">GSMArena + Akakçe canlı verisi · <span id="footer-year"></span></span>
+  </div>
+</footer>
+
+<!-- Karşılaştırma çubuğu -->
+<div class="compare-bar hidden" id="compare-bar" role="region" aria-label="Karşılaştırma seçimi">
+  <div class="container compare-bar-inner">
+    <div class="compare-picked" id="compare-picked"></div>
+    <div class="compare-actions">
+      <button type="button" class="btn-ghost btn-sm" id="compare-clear">Temizle</button>
+      <button type="button" class="btn-primary btn-sm" id="compare-open" disabled><svg class="ic"><use href="#i-compare"/></svg> Karşılaştır</button>
+    </div>
+  </div>
+</div>
+
+<!-- Detay modalı -->
+<div class="modal hidden" id="detail-modal" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+  <div class="modal-backdrop" data-close></div>
+  <div class="modal-panel modal-lg" role="document">
+    <button type="button" class="modal-close" data-close aria-label="Kapat"><svg class="ic"><use href="#i-x"/></svg></button>
+    <div class="modal-body" id="detail-body"></div>
+  </div>
+</div>
+
+<!-- Karşılaştırma modalı -->
+<div class="modal hidden" id="compare-modal" role="dialog" aria-modal="true" aria-labelledby="compare-title">
+  <div class="modal-backdrop" data-close></div>
+  <div class="modal-panel modal-xl" role="document">
+    <button type="button" class="modal-close" data-close aria-label="Kapat"><svg class="ic"><use href="#i-x"/></svg></button>
+    <div class="modal-body" id="compare-body"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+<script src="/weights.js" defer></script>
+<script src="/app.js" defer></script>
+</body>
+</html>

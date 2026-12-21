@@ -1,0 +1,133 @@
+# En İyi Tel — İnternetten canlı veriyle telefon öneri sitesi
+
+Bütçeni, markanı ve ihtiyaçlarını söyle; site **GSMArena**'dan güncel telefon modellerini ve teknik özelliklerini, **Akakçe**'den ise canlı Türkiye fiyatlarını çeker. Adayları 12 kritere göre puanlayıp sana en uygun telefonu gerekçeleriyle birlikte önerir.
+
+Bağımlılık yoktur: yalnızca Node.js (20+) gerekir. Tek komutla çalışır.
+
+## Hızlı başlangıç
+
+```bash
+npm start            # http://localhost:3000
+# veya
+PORT=8080 node server.js
+```
+
+Sunucu açılışta yerel ve ağ adreslerini yazar (aynı Wi-Fi'daki telefondan da açabilirsin).
+
+Katalog önbelleği (`data/` klasörü) depoya dâhil olarak gelir; bu sayede çoğu arama saniyeler içinde sonuçlanır. Yine de her aramada:
+- marka listeleri 12 saatten eskiyse GSMArena'dan yenilenir,
+- fiyatı 12 saatten eski modellerin fiyatı Akakçe'den canlı kontrol edilir,
+- yeni çıkan modeller ve eksik kayıtlar canlı taranır.
+
+### Katalog önbelleğini kendin doldurmak / tazelemek
+
+```bash
+npm run seed -- --brands=samsung,apple,xiaomi --per-brand=34   # seçili markalar
+npm run seed -- --force-prices                                 # fiyatları yeniden çek
+npm run seed -- --brands=samsung --limit=20 --prices-only      # sadece fiyat, ilk 20 aday
+```
+
+Diğer seçenekler: `--lists-only` (yalnız marka listeleri), `--force-lists`, `--force-specs`,
+`--retry-misses` (yakın zamanda alınamamış teknik özellikleri yeniden dene), `--concurrency=N`.
+Betik kesintiden sonra kaldığı yerden devam eder; taze kayıtları atlar.
+
+`data/lists/<marka>.json` marka listelerini, `data/phones/<id>.json` ise her telefona ait teknik özellikleri ve fiyat tekliflerini zaman damgalarıyla saklar.
+
+## Neler yapabilir?
+
+- **Bütçe**: Hazır aralıklar veya serbest "en az / en çok" girişi (TL).
+- **Marka**: 35 marka arasından çoklu seçim; boş bırakılırsa popüler 21 marka taranır.
+- **Kullanım profili**: Dengeli, Fotoğraf & Video, Oyun, Pil Ömrü, Fiyat/Performans, Kompakt & Şık, İş & Uzun Ömür.
+- **Öncelikler (yüzde bazlı ince ayar)**: Kamera, batarya ömrü, performans, oyun, ekran, hızlı şarj, uzun ömür, kompaktlık, fiyat/performans, depolama, suya dayanıklılık, ses. Seçtiğin profilin öncelikleri yüzdeleriyle birlikte gelir (ör. Dengeli: %20 kamera, %20 batarya, %15 performans…). **Toplam her zaman %100'dür** ve hiçbir öncelik diğerleri en az %1 kalmadan %100'e çıkamaz. Kaydırıcı veya −/+ ile artırdığında fark önce en son değiştirdiğin öncelikten (o yoksa en yüksek paylıdan) düşülür, azalttığında aynı önceliğe eklenir. Sayı kutusuna elle yazdığın değerler sabitlenir (ör. %30 kamera, %50 performans, %20 batarya yazınca tam bu değerler kalır); dengeleme sabit olmayan önceliklerden yapılır. Yeni eklenen öncelik %10 alır, kapatılan önceliğin payı diğerlerine aktarılır; son kalan öncelik kapatılamaz. Kurallar `public/weights.js` içinde saf fonksiyonlar olarak durur ve `npm test` ile doğrulanır.
+- **Ayrı sonuç sayfası (`sonuclar.html`)**: Form gönderilince kriterler URL parametrelerine yazılır (`brands`, `min`, `max`, `w`, `p`) ve tarama ayrı bir HTML sayfası olan `sonuclar.html` üzerinde başlar. Sayfa başında aranan kriterler çip hâlinde özetlenir; **Aramayı Değiştir** formu aynı seçimlerle geri yükler, **Yeni Arama** temiz formu açar.
+- **Canlı tarama ekranı**: Hangi markadan kaç model bulunduğu, hangi modelin Akakçe'de fiyatının arandığı, hangi telefonun bütçeye uyup listeye eklendiği akış hâlinde gösterilir.
+- **Sonuçlar**: En iyi eşleşme kartı (uyum puanı, "neden bu telefon?", dikkat edilecekler, öne çıkan özellikler), 2. ve 3. sıradaki alternatifler, sıralanabilir tam liste. Boş sonuçta bütçeyi %25 genişletme veya marka seçimini temizleyip yeniden arama.
+- **Detay görünümü**: Puan kırılımı, Akakçe fiyat teklifleri, GSMArena laboratuvar testleri ve Türkçe başlıklı tam teknik özellik tablosu.
+- **Karşılaştırma**: 3 telefona kadar seçip yan yana karşılaştırma; ilk üçü tek tıkla kıyaslama.
+- Mobil uyumlu, koyu temalı, Türkçe arayüz.
+
+## Nasıl çalışır?
+
+1. **Keşif** — Seçilen markaların GSMArena marka listeleri alınır; tablet/saat ve 2023 öncesi modeller elenir. Marka başına en yeni 60 aday havuza girer.
+2. **Sınıflandırma** — Önbellekteki kayıtlar tazeliklerine göre ayrılır:
+   - fiyatı ve özellikleri taze olanlar doğrudan havuza eklenir (anında sonuç),
+   - fiyatı eskimiş olanlar Akakçe'den yeniden fiyatlanır,
+   - bütçeye uyanların eksik teknik özellikleri GSMArena'dan çekilir.
+3. **Fiyat eşleştirme** — Akakçe'de model adına göre arama yapılır. "Z Fold8" ↔ "Z Fold 8", "S24+" ↔ "S24 Plus", "5G" ekleri gibi yazım farkları normalize edilir; `Pro, Max, Ultra, FE, Plus, 5G, 4G…` gibi ayırt edici ek kelimeler yanlış eşleşmeyi engeller. En düşük satıcı teklifi ve depolama/RAM varyantı alınır.
+4. **Özellik çıkarımı** — Ekran (panel, Hz, ppi, parlaklık), çipset sınıfı, kamera modülleri (sensör, diyafram, OIS, optik zoom, ultra geniş, ön kamera, video), batarya (mAh, kablolu/kablosuz şarj, GSMArena aktif kullanım testi), ağırlık, IP sertifikası, güncelleme taahhüdü, depolama vb. ham metinlerden sayısal metriklere dönüştürülür.
+5. **Puanlama** — Her metrik mutlak kalite çapalarıyla 0–100'e taşınır (ör. kamera 35–165 ham puan aralığı, güncelleme 2–7 yıl). Fiyat/performans, kalite endeksinin fiyata oranıyla havuz içinde göreli hesaplanır. Seçtiğin ağırlıklarla ağırlıklı ortalama alınır ve **uyum puanı** üretilir; gerekçe ve uyarılar en yüksek katkılı kriterlerden otomatik yazılır.
+
+### Kriterler ve ham karşılıkları
+
+| Kriter | Ham metrik |
+|---|---|
+| Kamera | Ana sensör boyutu, diyafram, OIS, MP; telefoto zoom/MP/OIS; ultra geniş; ön kamera; video (8K / 4K60) |
+| Batarya ömrü | GSMArena "Active use score" (yoksa kapasiteden tahmin) |
+| Performans | Çipset sınıf puanı (Snapdragon, Dimensity, Exynos, Apple A, Tensor, Kirin, Helio, Unisoc tabloları) |
+| Oyun | Çipset + ekran Hz + OLED + batarya dayanıklılığı |
+| Ekran | OLED/LTPO, yenileme hızı, ppi, tepe parlaklık, HDR |
+| Hızlı şarj | Kablolu watt + kablosuz şarj + ters kablosuz |
+| Uzun ömür | GSMArena'daki "up to N major OS updates" / iOS için 6 yıl |
+| Kompaktlık | Ağırlık ve ekran boyutu |
+| Fiyat/performans | Kalite endeksi ÷ Akakçe en düşük fiyatı |
+| Depolama | En düşük fiyatlı varyantın depolama + RAM'i, microSD |
+| Suya dayanıklılık | IP68/IP67/… ve MIL-STD-810H |
+| Ses | Stereo hoparlör, 3.5 mm giriş, Dolby Atmos, ölçülen LUFS |
+
+## Veri kaynakları ve site dostu politika
+
+- **GSMArena** (`www.gsmarena.com`) — model listeleri ve ürün sayfaları HTML olarak ayrıştırılır.
+- **Akakçe** (`www.akakce.com`) — arama sayfasındaki gömülü ürün verisi okunur; en düşük fiyat, satıcı sayısı ve teklif bağlantısı alınır.
+
+Her iki site de kısa süreli yoğun trafikte `429` döndürebilir. Bu yüzden:
+
+- Tüm dış istekler `lib/polite.js` içindeki **nazik istemciden** geçer: istek başlangıçları aralıklıdır (Akakçe ~280 ms, GSMArena ~700 ms), 429/403 alınınca topluca beklenir.
+- GSMArena ısrarla 429 döndürürse **devre kesici** devreye girer: 5 dakika boyunca doğrudan istek atılmaz. Marka listeleri önbellekten (bayat olsa bile) kullanılır; ürün detayları `r.jina.ai` okuyucusu üzerinden (mobil adres `m.gsmarena.com` kullanılarak) markdown olarak alınıp aynı yapıya çevrilir. Okuyucu da sınırlarsa kısa süreliğine devre dışı kalır ve eski kayıtlar kullanılmaya devam eder.
+- Tüm veriler diske önbelleklenir; ağ hatasında eski kayıtlar kullanılmaya devam eder.
+
+## API uç noktaları
+
+| Uç nokta | Açıklama |
+|---|---|
+| `GET /api/meta` | Markalar, profiller, öncelikler, bütçe aralıkları, katalog istatistikleri |
+| `GET /api/recommend?brands=samsung,apple&min=20000&max=35000&w={"camera":3,...}` | NDJSON akışı: `status`, `warn`, `candidates`, `hit`, `scan`, `results`, `done` olayları |
+| `GET /api/phone/:id` | Tek telefonun tam detayı (özellik bölümleri, fiyat teklifleri, testler) |
+| `GET /api/health` | Sağlık kontrolü |
+
+`w` parametresi öncelik ağırlıklarının JSON'udur. Geliştirme için `&live=0` canlı taramayı kapatır (yalnızca önbellek).
+
+## Dosya yapısı
+
+```
+server.js               HTTP sunucusu, statik dosyalar ve API rotaları
+lib/
+  config.js             Markalar, süreler, eşzamanlılık ayarları
+  http.js               Zaman aşımlı fetch, HTML temizleme, yardımcılar
+  polite.js             Nazik istek kuyruğu + devre kesici desteği
+  gsmarena.js           Marka listesi ve ürün sayfası ayrıştırıcıları (HTML + markdown yedeği)
+  akakce.js             Akakçe arama ayrıştırma ve model adı eşleştirme
+  features.js           Ham özelliklerden sayısal metrikler ve özetler
+  scoring.js            Profiller, öncelikler, puanlama, gerekçe/uyarı üretimi
+  store.js              Disk önbelleği, listeler, fiyat ve detay getirme
+  pipeline.js           Arama akışı (NDJSON olayları) ve detay nesnesi
+scripts/seed.js         Katalog ısıtma betiği
+test/smoke.mjs          Ağ gerektirmeyen doğrulama testleri (npm test)
+public/
+  index.html            Ana sayfa: hero + arama formu + nasıl çalışır + kaynaklar
+  sonuclar.html         Sonuç sayfası: kriter çubuğu + canlı tarama + sıralı sonuçlar, modallar
+  styles.css            Tüm stiller
+  app.js                Sayfaya göre (data-page=home|results) çalışan istemci mantığı
+  weights.js            Yüzde ağırlık modeli (toplam daima %100; tarayıcı + Node testleri)
+  favicon.svg
+data/                   Çalışma zamanı önbelleği (lists/, phones/)
+```
+
+Ağ gerektirmeyen doğrulama testleri için: `npm test` (model eşleştirme, özellik çıkarımı ve puanlama mantığını sınar).
+
+## Notlar ve sınırlar
+
+- Fiyatlar bilgilendirme amaçlıdır; Akakçe'deki en düşük satıcı teklifini gösterir, satın alma satıcıda tamamlanır.
+- Fiyatlar TL'dir ve yalnızca Akakçe'de listelenen modeller için bulunur. Türkiye'de satılmayan modeller elenir.
+- GSMArena sayfa yapısı değişirse `lib/gsmarena.js` içindeki seçicilerin güncellenmesi gerekebilir; ayrıştırma `data-spec` alan adlarına ve bölüm başlıklarına dayanır.
+- Çipset puanları kural tabanlıdır (gerçek AnTuTu/GeekBench sonuçları bilgi amaçlı ayrıca gösterilir); yeni çipler çıktıkça `lib/features.js` tabloları güncellenebilir.
+- `data/` klasörünü silmek siteyi bozmaz; ilk aramada katalog canlı olarak yeniden doldurulur (biraz daha uzun sürer).

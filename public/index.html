@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>En İyi Tel — Bütçene ve İhtiyacına En Uygun Telefonu Bul</title>
+  <meta name="description" content="Bütçeni, markanı ve ihtiyaçlarını söyle; telefonları GSMArena ve Akakçe'den canlı tarayıp sana en uygun telefonu seçelim.">
+  <meta name="theme-color" content="#070a10">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Sora:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body data-page="home">
+
+<!-- SVG ikon kütüphanesi -->
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.9 5.3L19 10l-5.1 1.7L12 17l-1.9-5.3L5 10l5.1-1.7L12 3z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></symbol>
+  <symbol id="i-battery" viewBox="0 0 24 24"><rect x="2" y="7" width="17" height="10" rx="2.5"/><path d="M22 10.5v3"/><path d="M10.5 9l-2 3.5h3L9.5 15.5"/></symbol>
+  <symbol id="i-chip" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 2.5V5M14 2.5V5M10 19v2.5M14 19v2.5M2.5 10H5M2.5 14H5M19 10h2.5M19 14h2.5"/></symbol>
+  <symbol id="i-gamepad" viewBox="0 0 24 24"><path d="M7 7h10a4 4 0 0 1 4 4l-.6 4.2a2.4 2.4 0 0 1-4.3 1L14.6 15H9.4l-1.5 1.2a2.4 2.4 0 0 1-4.3-1L3 11a4 4 0 0 1 4-4z"/><path d="M7 10.5h3M8.5 9v3"/><circle cx="15.5" cy="10.5" r=".9" fill="currentColor" stroke="none"/><circle cx="17.5" cy="13" r=".9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-display" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10.5 18.3h3"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2.5L4.5 14H11l-1 7.5L19 10h-6.5l.5-7.5z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v5h-5"/></symbol>
+  <symbol id="i-feather" viewBox="0 0 24 24"><path d="M20.2 3.8a5.5 5.5 0 0 0-7.8 0L5 11.2V19h7.8l7.4-7.4a5.5 5.5 0 0 0 0-7.8z"/><path d="M16 8L2 22"/><path d="M17.5 15H9"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M20.6 13.4L11 3.8H4v7l9.6 9.6a2 2 0 0 0 2.8 0l4.2-4.2a2 2 0 0 0 0-2.8z"/><circle cx="7.6" cy="7.6" r="1.2"/></symbol>
+  <symbol id="i-storage" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/><path d="M4 11.5v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2.5l8 3v6c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10v-6l8-3z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></symbol>
+  <symbol id="i-speaker" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><circle cx="12" cy="14.5" r="3.5"/><circle cx="12" cy="7" r="1.2"/></symbol>
+  <symbol id="i-balance" viewBox="0 0 24 24"><path d="M12 3v18M7 21h10M4 7h16M6 7l-3 6a3.5 3.5 0 0 0 6 0L6 7zM18 7l-3 6a3.5 3.5 0 0 0 6 0l-3-6z"/></symbol>
+  <symbol id="i-briefcase" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/></symbol>
+  <symbol id="i-weight" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><path d="M6.5 8h11l3.5 12H3L6.5 8z"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-compare" viewBox="0 0 24 24"><path d="M8 4L4 8l4 4M4 8h16M16 20l4-4-4-4M20 16H4"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.5v.01"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c3 3 3 16 0 19M12 2.5c-3 3-3 16 0 19"/></symbol>
+  <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0V4z"/><path d="M8 5H5v2a3 3 0 0 0 3 3M16 5h3v2a3 3 0 0 1-3 3M12 13v4M8 20h8M9 17h6v3H9z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+  <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/><path d="M4 11.5v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.5l9.5 17h-19L12 3.5z"/><path d="M12 10v4.5M12 17.5v.01"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-logo" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="3"/><path d="M10.5 5.6h3"/><path d="M12 9.4l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1 1-2.5z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-shop" viewBox="0 0 24 24"><path d="M3 9l1.5-5h15L21 9M4 9v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9M3 9h18M9 20v-6h6v6"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-2.9-5.3 2.9 1.1-6L3.4 9.8l6-.8L12 3.5z"/></symbol>
+</svg>
+
+<header class="site-header">
+  <div class="container header-inner">
+    <a class="logo" href="index.html" aria-label="En İyi Tel ana sayfa">
+      <span class="logo-mark"><svg class="ic ic-fill"><use href="#i-logo"/></svg></span>
+      <span class="logo-text">En İyi <b>Tel</b></span>
+    </a>
+    <nav class="nav" aria-label="Ana menü">
+      <a href="#bul">Telefon Bul</a>
+      <a href="#nasil">Nasıl Çalışır?</a>
+      <a href="#kaynaklar">Kaynaklar</a>
+    </nav>
+    <div class="live-pill" title="Telefon verileri ve fiyatlar internetten canlı çekilir">
+      <span class="pulse"></span> Canlı veri
+    </div>
+  </div>
+</header>
+
+<main id="top">
+  <!-- HERO -->
+  <section class="hero">
+    <div class="hero-bg" aria-hidden="true">
+      <div class="orb orb-1"></div>
+      <div class="orb orb-2"></div>
+      <div class="orb orb-3"></div>
+      <div class="grid-overlay"></div>
+    </div>
+    <div class="container hero-inner">
+      <div class="eyebrow"><span class="dot"></span> GSMArena + Akakçe canlı verisiyle çalışır</div>
+      <h1>Bütçene ve ihtiyacına en uygun <span class="grad">telefonu</span> saniyeler içinde bul.</h1>
+      <p class="lead">Bütçeni, markanı ve önceliklerini söyle. Telefonları internetten canlı tarayalım; teknik özellikleri ve güncel Türkiye fiyatlarını karşılaştırıp sana en iyi eşleşmeyi seçelim.</p>
+      <div class="hero-stats" id="hero-stats">
+        <div class="stat"><b id="stat-phones">—</b><span>taranan telefon kaydı</span></div>
+        <div class="stat"><b id="stat-prices">—</b><span>canlı fiyat kaydı</span></div>
+        <div class="stat"><b>2</b><span>canlı veri kaynağı</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ARAMA FORMU -->
+  <section id="bul" class="finder">
+    <div class="container">
+      <form id="finder-form" class="finder-card" novalidate autocomplete="off">
+        <!-- 1. Bütçe -->
+        <div class="step">
+          <div class="step-head">
+            <span class="step-no">1</span>
+            <div class="step-title">
+              <h2>Bütçen ne kadar?</h2>
+              <p>Fiyatlar Akakçe'deki en düşük satıcı teklifine göre canlı çekilir.</p>
+            </div>
+          </div>
+          <div class="chips" id="budget-presets" role="group" aria-label="Bütçe aralıkları"></div>
+          <div class="budget-row">
+            <label class="money-input">
+              <span>En az</span>
+              <div class="money-field"><input id="budget-min" inputmode="numeric" placeholder="0" aria-label="En düşük bütçe"><i>₺</i></div>
+            </label>
+            <span class="dash" aria-hidden="true">–</span>
+            <label class="money-input">
+              <span>En çok</span>
+              <div class="money-field"><input id="budget-max" inputmode="numeric" placeholder="Sınır yok" aria-label="En yüksek bütçe"><i>₺</i></div>
+            </label>
+            <div class="budget-note" id="budget-note"><svg class="ic"><use href="#i-info"/></svg><span>Boş bırakırsan üst sınır uygulanmaz.</span></div>
+          </div>
+        </div>
+
+        <!-- 2. Marka -->
+        <div class="step">
+          <div class="step-head">
+            <span class="step-no">2</span>
+            <div class="step-title">
+              <h2>Hangi markalar?</h2>
+              <p>Birden fazla seçebilirsin. Hiçbirini seçmezsen popüler markaların tamamına bakarız.</p>
+            </div>
+            <button type="button" class="link-btn" id="brands-toggle" aria-expanded="false">Tüm markalar</button>
+          </div>
+          <div class="chips brand-chips" id="brand-chips" role="group" aria-label="Markalar"></div>
+        </div>
+
+        <!-- 3. Profil -->
+        <div class="step">
+          <div class="step-head">
+            <span class="step-no">3</span>
+            <div class="step-title">
+              <h2>Nasıl bir kullanıcısın?</h2>
+              <p>Bir profil seç; öncelik ağırlıklarını senin yerine ayarlayalım.</p>
+            </div>
+          </div>
+          <div class="profile-grid" id="profile-grid" role="radiogroup" aria-label="Kullanım profili"></div>
+        </div>
+
+        <!-- 4. Öncelikler -->
+        <div class="step">
+          <div class="step-head">
+            <span class="step-no">4</span>
+            <div class="step-title">
+              <h2>Önceliklerini ince ayarla <span class="custom-tag hidden" id="custom-tag">Özel seçim</span></h2>
+              <p>Yukarıda seçtiğin profilin öncelikleri yüzdeleriyle birlikte buraya gelir. Kriter ekleyip çıkarabilir, yüzdeleri kendin değiştirebilirsin: örneğin %30 kamera, %50 performans, %20 batarya. Toplam her zaman %100 kalır.</p>
+            </div>
+            <button type="button" class="link-btn hidden" id="priorities-reset">Profile sıfırla</button>
+          </div>
+          <div class="prio-summary" id="prio-summary">
+            <div class="prio-total"><span>Toplam ağırlık</span><b id="prio-total-value">%100</b></div>
+            <div class="prio-total-bar" aria-hidden="true"><i id="prio-total-fill"></i></div>
+            <span class="prio-note" id="prio-note"></span>
+          </div>
+          <div class="priority-grid" id="priority-grid" role="group" aria-label="Öncelik ağırlıkları (%)"></div>
+        </div>
+
+        <div class="finder-actions">
+          <button type="submit" class="btn-primary" id="find-btn">
+            <svg class="ic"><use href="#i-search"/></svg>
+            <span class="btn-label">En İyi Telefonu Bul</span>
+            <span class="arrow"><svg class="ic"><use href="#i-arrow"/></svg></span>
+          </button>
+          <p class="fineprint">Gerçek zamanlı internet taraması: <b>GSMArena</b> model ve özellikleri + <b>Akakçe</b> güncel fiyatları. Önbellek sayesinde çoğu arama saniyeler sürer.</p>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- NASIL ÇALIŞIR -->
+  <section id="nasil" class="how">
+    <div class="container">
+      <div class="section-head center">
+        <div class="eyebrow small">Nasıl çalışır?</div>
+        <h2>Üç adımda, gerçek verilerle</h2>
+        <p>Katalog elle hazırlanmış bir liste değil: her aramada telefonlar internetten taranır, fiyatlar canlı kontrol edilir ve puanlama senin seçimlerine göre yapılır.</p>
+      </div>
+      <div class="how-grid">
+        <article class="how-card">
+          <span class="how-no">01</span>
+          <div class="how-icon"><svg class="ic"><use href="#i-globe"/></svg></div>
+          <h3>Keşif</h3>
+          <p><b>GSMArena</b> marka listelerinden seçtiğin markaların güncel telefon modelleri çekilir; tablet, saat ve eski modeller elenir.</p>
+        </article>
+        <article class="how-card">
+          <span class="how-no">02</span>
+          <div class="how-icon"><svg class="ic"><use href="#i-search"/></svg></div>
+          <h3>Canlı tarama</h3>
+          <p>Her model için <b>Akakçe</b>'de en düşük Türkiye fiyatı aranır. Bütçene uyanların ekran, çipset, kamera, batarya ve şarj gibi teknik özellikleri <b>GSMArena</b>'dan alınır.</p>
+        </article>
+        <article class="how-card">
+          <span class="how-no">03</span>
+          <div class="how-icon"><svg class="ic"><use href="#i-trophy"/></svg></div>
+          <h3>Puanlama</h3>
+          <p>Kamera, batarya, performans, ekran, kompaktlık gibi 12 kriterde adaylar birbirine göre puanlanır; seçtiğin önceliklerin ağırlığıyla en iyi eşleşme belirlenir.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- KAYNAKLAR -->
+  <section id="kaynaklar" class="sources">
+    <div class="container">
+      <div class="source-panel">
+        <div class="source-intro">
+          <div class="eyebrow small">Veri kaynakları</div>
+          <h2>Şeffaf kaynaklar, canlı veriler</h2>
+          <p>Hiçbir fiyat ya da özellik sabit değil. Site çalışırken verileri internetten çeker, tekrar aramaları hızlandırmak için önbelleğe alır.</p>
+          <div class="source-stats" id="source-stats"></div>
+        </div>
+        <div class="source-list">
+          <a class="source-item" href="https://www.gsmarena.com/" target="_blank" rel="noopener">
+            <span class="source-logo gsm">G</span>
+            <div><b>GSMArena</b><small>Güncel model listeleri · teknik özellikler · laboratuvar testleri</small></div>
+            <svg class="ic"><use href="#i-external"/></svg>
+          </a>
+          <a class="source-item" href="https://www.akakce.com/" target="_blank" rel="noopener">
+            <span class="source-logo akk">A</span>
+            <div><b>Akakçe</b><small>Türkiye'deki satıcıların güncel fiyatları · en düşük teklif</small></div>
+            <svg class="ic"><use href="#i-external"/></svg>
+          </a>
+          <div class="source-note">
+            <svg class="ic"><use href="#i-info"/></svg>
+            <p>Fiyatlar bilgilendirme amaçlıdır; satın alma işlemi Akakçe üzerinden satıcıda tamamlanır. Fiyat ve stok bilgisi zamanla değişebilir.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <div class="logo small">
+      <span class="logo-mark"><svg class="ic ic-fill"><use href="#i-logo"/></svg></span>
+      <span class="logo-text">En İyi <b>Tel</b></span>
+    </div>
+    <p>Bütçene, markana ve ihtiyacına göre telefon seçmeni kolaylaştıran bağımsız bir karşılaştırma aracı.</p>
+    <span class="footer-meta">GSMArena + Akakçe canlı verisi · <span id="footer-year"></span></span>
+  </div>
+</footer>
+
+<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+<script src="/weights.js" defer></script>
+<script src="/app.js" defer></script>
+</body>
+</html>

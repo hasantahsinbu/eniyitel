@@ -1,0 +1,1549 @@
+/* ==========================================================================
+   En İyi Tel — istemci uygulaması (bağımlılıksız vanilla JS)
+   ========================================================================== */
+(() => {
+  'use strict';
+
+  /* ------------------------------ yardımcılar ------------------------------ */
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+  const WM = window.WeightModel; // public/weights.js — yüzde ağırlığı modeli (toplam daima %100)
+
+  const esc = (s) =>
+    String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  const icon = (name, cls = '') => `<svg class="ic ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+
+  const tl = (n) => {
+    if (n == null || !Number.isFinite(Number(n))) return '—';
+    return new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 0 }).format(Math.round(Number(n))) + ' ₺';
+  };
+  const fmtNum = (n, digits = 0) =>
+    n == null || !Number.isFinite(Number(n)) ? '—' : new Intl.NumberFormat('tr-TR', { maximumFractionDigits: digits }).format(Number(n));
+  const fmtWeight = (w) => {
+    const r = Math.round(w * 100) / 100;
+    return Number.isInteger(r) ? String(r) : String(r).replace('.', ',');
+  };
+  const fmtDate = (ts) => {
+    if (!ts) return '—';
+    try {
+      return new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(new Date(ts));
+    } catch {
+      return '—';
+    }
+  };
+  const fmtShortDate = (ts) => {
+    if (!ts) return '—';
+    try {
+      return new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(ts));
+    } catch {
+      return '—';
+    }
+  };
+
+  const imgHtml = (src, alt, { eager = false } = {}) => {
+    if (!src) return '';
+    return `<img src="${esc(src)}" alt="${esc(alt || '')}" ${eager ? '' : 'loading="lazy"'} decoding="async" referrerpolicy="no-referrer" onerror="this.onerror=null;this.parentElement.classList.add('img-fallback');this.remove();">`;
+  };
+
+  function toast(msg, ms = 3200) {
+    const el = $('#toast');
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.classList.add('hidden'), ms);
+  }
+
+  function scrollToEl(el) {
+    if (!el) return;
+    try {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch {
+      el.scrollIntoView();
+    }
+  }
+
+  /* ------------------------------ durum ------------------------------ */
+  const state = {
+    meta: null,
+    brands: [],
+    profiles: [],
+    priorities: [],
+    presets: [],
+    weights: {},
+    track: { lastKey: null, runKey: null, runDonor: null }, // ağırlık değişim geçmişi (bağışçı/alıcı tercihi için)
+    manual: new Set(), // sayı kutusuna elle yazılarak sabitlenen öncelikler; dengeleme önce diğerlerinden yapılır
+    lastProfileKey: 'balanced',
+    selectedBrands: new Set(),
+    min: 20000,
+    max: 35000,
+    showAllBrands: false,
+    scanning: false,
+    controller: null,
+    items: [],
+    summary: null,
+    lastCriteria: null,
+    sort: 'match',
+    compare: new Map(),
+    detailCache: new Map(),
+    resultsReady: false,
+    listLimit: 24,
+    searchSeq: 0,
+    scan: { stage: 'idle', done: 0, total: 0, candidates: 0, found: 0, warnings: [], hitIds: new Set() },
+  };
+
+  const STAGE_ORDER = ['discover', 'enrich', 'score'];
+  const STAGE_LABELS = { discover: 'Adayları topla', enrich: 'Fiyat & özellikleri çek', score: 'Puanla & sırala', done: 'Tamamlandı' };
+  const STAGE_TITLES = {
+    discover: 'Telefon listeleri taranıyor…',
+    enrich: 'Fiyatlar ve özellikler canlı çekiliyor…',
+    score: 'En iyi eşleşme hesaplanıyor…',
+    done: 'Tarama tamamlandı',
+  };
+  const SCAN_STATUS = {
+    hit: ['bütçeye uygun, listeye eklendi', 'ok'],
+    'over-budget': ['bütçenin üzerinde', ''],
+    'no-price': ["Akakçe'de fiyat bulunamadı", ''],
+    'below-budget': ['bütçenin altında', ''],
+    'no-specs': ['teknik özellikler şu an alınamadı', ''],
+    error: ['veri alınamadı', ''],
+  };
+
+  const PAGE = document.body.dataset.page || 'home';
+  const numParam = (v) => {
+    const n = Number(String(v ?? '').replace(/[^\d.]/g, ''));
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+
+  /* ------------------------------ başlatma ------------------------------ */
+  async function init() {
+    const yearEl = $('#footer-year');
+    if (yearEl) yearEl.textContent = String(new Date().getFullYear());
+    bindGlobalEvents();
+
+    // Varsayılan ağırlıklar (meta gelene kadar yedek; Dengeli profili, toplam %100)
+    state.weights = { camera: 20, battery: 20, performance: 15, display: 12, value: 18, updates: 10, compact: 5 };
+
+    try {
+      const res = await fetch('/api/meta', { headers: { Accept: 'application/json' } });
+      if (!res.ok) throw new Error('meta ' + res.status);
+      const meta = await res.json();
+      state.meta = meta;
+      state.brands = meta.brands || [];
+      state.profiles = meta.profiles || [];
+      state.priorities = meta.priorities || [];
+      state.presets = meta.budgetPresets || [];
+      if (PAGE === 'home') applyProfile('balanced', { silent: true });
+    } catch (err) {
+      console.error(err);
+      toast('Sunucu verilerine ulaşılamadı. Sayfayı yenilemeyi dene.');
+    }
+
+    if (PAGE === 'results') initResults();
+    else initHome();
+  }
+
+  /** Her iki sayfada ortak: modallar, detay/karşılaştırma tıklamaları, ESC. */
+  function bindGlobalEvents() {
+    document.addEventListener('click', (e) => {
+      const closeEl = e.target.closest('[data-close]');
+      if (closeEl) {
+        closeModal(closeEl.closest('.modal'));
+        return;
+      }
+      if (e.target.closest('#show-more-btn')) {
+        state.listLimit += 30;
+        renderList();
+        return;
+      }
+      const actionEl = e.target.closest('[data-action]');
+      if (!actionEl) return;
+      const { action, id } = actionEl.dataset;
+      if (action === 'detail') openDetail(id);
+      else if (action === 'compare' || action === 'uncompare') toggleCompare(id);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') $$('.modal:not(.hidden)').forEach(closeModal);
+    });
+  }
+
+  /* ------------------------------ ANA SAYFA (index.html — arama formu) ------------------------------ */
+  function initHome() {
+    // "Aramayı Değiştir" ile dönüldüyse kriterleri URL'den geri yükle
+    restoreCriteriaFromUrl();
+
+    renderHeroStats(state.meta?.stats);
+    renderSourceStats(state.meta, state.meta?.stats);
+    renderBudgetPresets();
+    syncBudgetInputs();
+    renderBrands();
+    renderProfiles();
+    renderPriorities(); // satırları çizer + profil kartlarını ve özeti eşitler
+    bindHomeEvents();
+  }
+
+  function restoreCriteriaFromUrl() {
+    const params = new URLSearchParams(location.search);
+    if (![...params.keys()].length) return;
+    if (params.has('min') || params.has('max')) {
+      state.min = numParam(params.get('min')) || 0;
+      state.max = numParam(params.get('max'));
+    }
+    if (params.has('brands')) {
+      state.selectedBrands.clear();
+      for (const slug of String(params.get('brands')).split(',').map((s) => s.trim().toLowerCase())) {
+        if (state.brands.some((b) => b.slug === slug)) state.selectedBrands.add(slug);
+      }
+    }
+    if (params.has('w')) {
+      try {
+        const raw = JSON.parse(params.get('w'));
+        const clean = {};
+        for (const p of state.priorities) {
+          const n = Math.round(Number(raw?.[p.key]));
+          if (Number.isFinite(n) && n > 0) clean[p.key] = Math.min(100, n);
+        }
+        if (Object.keys(clean).length) {
+          state.weights = clean;
+          state.track = { lastKey: null, runKey: null, runDonor: null };
+          state.manual = new Set();
+        }
+      } catch { /* geçersiz w: varsayılan kalır */ }
+    }
+    const p = params.get('p');
+    if (p && state.profiles.some((x) => x.key === p)) state.lastProfileKey = p;
+  }
+
+  function bindHomeEvents() {
+    $('#finder-form').addEventListener('submit', goToResultsFromForm);
+
+    // Bütçe
+    $('#budget-presets').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-preset]');
+      if (!btn) return;
+      const p = state.presets.find((x) => x.key === btn.dataset.preset);
+      if (!p) return;
+      state.min = p.min || 0;
+      state.max = p.max || null;
+      syncBudgetInputs();
+    });
+    for (const [id, key] of [['#budget-min', 'min'], ['#budget-max', 'max']]) {
+      const el = $(id);
+      el.addEventListener('input', () => {
+        const digits = el.value.replace(/[^\d]/g, '').slice(0, 9);
+        const num = digits ? Number(digits) : null;
+        if (key === 'min') state.min = num || 0;
+        else state.max = num;
+        el.value = num ? fmtNum(num) : '';
+        highlightBudgetPreset();
+        updateBudgetNote();
+      });
+      el.addEventListener('focus', () => el.select());
+    }
+
+    // Markalar
+    $('#brand-chips').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-brand]');
+      if (!btn) return;
+      const slug = btn.dataset.brand;
+      if (!slug) state.selectedBrands.clear();
+      else if (state.selectedBrands.has(slug)) state.selectedBrands.delete(slug);
+      else state.selectedBrands.add(slug);
+      renderBrands();
+    });
+    $('#brands-toggle').addEventListener('click', () => {
+      state.showAllBrands = !state.showAllBrands;
+      renderBrands();
+    });
+
+    // Profiller
+    $('#profile-grid').addEventListener('click', (e) => {
+      const card = e.target.closest('[data-profile]');
+      if (card) applyProfile(card.dataset.profile);
+    });
+
+    // Öncelikler: ekle/çıkar ve −/+ düğmeleri
+    $('#priority-grid').addEventListener('click', (e) => {
+      const row = e.target.closest('.prio-row');
+      const actEl = e.target.closest('[data-act]');
+      if (!row || !actEl) return;
+      const key = row.dataset.priority;
+      const act = actEl.dataset.act;
+      if (act === 'toggle') {
+        if ((state.weights[key] || 0) > 0) togglePriorityOff(key);
+        else togglePriorityOn(key);
+        return;
+      }
+      if (act === 'dec' || act === 'inc') {
+        stepPriority(key, act === 'inc' ? 5 : -5);
+      }
+    });
+    // Öncelikler: yüzde kutusu ve kaydırıcı (yazarken odak kaybolmasın diye yerinde güncelleme)
+    $('#priority-grid').addEventListener('input', (e) => {
+      const row = e.target.closest('.prio-row');
+      const actEl = e.target.closest('[data-act]');
+      if (!row || !actEl) return;
+      const key = row.dataset.priority;
+      if (actEl.dataset.act === 'input') {
+        const raw = String(actEl.value).trim();
+        const num = Number(raw);
+        // Yazarken geçici boşluk veya 0: bekle; kutudan çıkınca (change) boş/0 ise öncelik kapatılır
+        if (raw === '' || !Number.isFinite(num) || num <= 0) return;
+        changePriorityTo(key, num, { typed: true }); // elle yazılan değer sabitlenir
+      } else if (actEl.dataset.act === 'range') {
+        changePriorityTo(key, actEl.value, { typed: false });
+      }
+    });
+    // Öncelikler: yüzde kutusundan çıkınca boş/0 ise önceliği kapat, değilse yuvarla
+    $('#priority-grid').addEventListener('change', (e) => {
+      const input = e.target.closest('input[data-act="input"]');
+      if (!input) return;
+      const row = input.closest('.prio-row');
+      const key = row?.dataset.priority;
+      if (!key) return;
+      const raw = String(input.value).trim();
+      const v = Number(raw);
+      if (raw === '' || !Number.isFinite(v) || v <= 0) togglePriorityOff(key);
+      else changePriorityTo(key, v, { typed: true });
+    });
+    $('#priorities-reset').addEventListener('click', () => applyProfile(state.lastProfileKey));
+  }
+
+  /** Formu doğrular, kriterleri URL parametrelerine çevirip sonuçlar sayfasına (sonuclar.html) gider. */
+  function goToResultsFromForm(ev) {
+    if (ev) ev.preventDefault();
+    let min = state.min || 0;
+    let max = state.max || null;
+    if (max != null && min > max) [min, max] = [max, min];
+    if (max != null && max < 1000) {
+      toast('En çok bütçe en az 1.000 ₺ olmalı.');
+      $('#budget-max')?.focus();
+      return;
+    }
+    const criteria = {
+      min, max,
+      brands: [...state.selectedBrands],
+      weights: cleanWeights(),
+      p: activeProfileKey() || state.lastProfileKey,
+    };
+    const live = new URLSearchParams(location.search).get('live');
+    if (live != null && live !== '') criteria.live = live;
+    location.href = buildResultsUrl(criteria);
+  }
+
+  /** Kriterleri sonuç sayfasının URL parametrelerine çevirir: brands, min, max, w (yüzdeler), p, live. */
+  function buildResultsQuery(criteria) {
+    const params = new URLSearchParams();
+    if (criteria.brands && criteria.brands.length) params.set('brands', criteria.brands.join(','));
+    if (criteria.min > 0) params.set('min', String(criteria.min));
+    if (criteria.max != null) params.set('max', String(criteria.max));
+    params.set('w', JSON.stringify(criteria.weights));
+    if (criteria.p) params.set('p', criteria.p);
+    if (criteria.live != null && criteria.live !== '') params.set('live', String(criteria.live));
+    return params.toString();
+  }
+
+  function buildResultsUrl(criteria) {
+    return 'sonuclar.html?' + buildResultsQuery(criteria);
+  }
+
+  function buildEditUrl(criteria) {
+    return 'index.html?' + buildResultsQuery(criteria) + '#bul';
+  }
+
+  /* ------------------------------ SONUÇ SAYFASI (sonuclar.html) ------------------------------ */
+  function parseCriteriaFromUrl() {
+    const params = new URLSearchParams(location.search);
+    const brandSlugs = String(params.get('brands') || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+    const brands = brandSlugs.filter((slug) => state.brands.some((b) => b.slug === slug));
+    let min = numParam(params.get('min')) || 0;
+    let max = numParam(params.get('max'));
+    if (min && max && min > max) [min, max] = [max, min];
+    const live = params.get('live');
+
+    let weights = {};
+    if (params.get('w')) {
+      try {
+        const raw = JSON.parse(params.get('w'));
+        for (const p of state.priorities) {
+          const n = Math.round(Number(raw?.[p.key]));
+          if (Number.isFinite(n) && n > 0) weights[p.key] = Math.min(100, n);
+        }
+      } catch { weights = {}; }
+    }
+    if (!Object.keys(weights).length) {
+      const prof = state.profiles.find((x) => x.key === params.get('p')) || state.profiles.find((x) => x.key === 'balanced') || state.profiles[0];
+      if (prof) weights = { ...prof.weights };
+    }
+    if (!Object.keys(weights).length) weights = { ...state.weights };
+
+    const matched = state.profiles.find((x) => sameWeights(x.weights, weights)) || null;
+    return {
+      brands, min, max, weights, live,
+      p: matched?.key || params.get('p') || null,
+      profileName: matched ? matched.name : 'Özel seçim',
+      custom: !matched,
+    };
+  }
+
+  function initResults() {
+    const criteria = parseCriteriaFromUrl();
+    state.lastCriteria = criteria;
+    state.weights = { ...criteria.weights };
+    renderCriteriaBar(criteria);
+    bindResultsEvents();
+    startSearch(criteria);
+  }
+
+  function criteriaBudgetText(c) {
+    if (c.max == null) return c.min ? `${tl(c.min)} ve üzeri` : 'Sınır yok';
+    return c.min ? `${tl(c.min)} – ${tl(c.max)}` : `${tl(c.max)}’ye kadar`;
+  }
+
+  /** Sonuç sayfasının üstündeki "aranan kriterler" çubuğu + düzenleme bağlantıları. */
+  function renderCriteriaBar(c) {
+    const wrap = $('#criteria-chips');
+    if (!wrap) return;
+    const chips = [];
+    chips.push(`<span class="crit-chip">${icon('tag')} Bütçe: <b>${esc(criteriaBudgetText(c))}</b></span>`);
+    const brandTxt = c.brands.length
+      ? (c.brands.length <= 3 ? c.brands.map((s) => state.brands.find((b) => b.slug === s)?.name || s).join(', ') : `${c.brands.length} marka`)
+      : 'Tüm popüler markalar';
+    chips.push(`<span class="crit-chip">${icon('display')} Marka: <b>${esc(brandTxt)}</b></span>`);
+    chips.push(`<span class="crit-chip">${icon('balance')} Profil: <b>${esc(c.profileName)}</b></span>`);
+    const entries = Object.entries(c.weights).filter(([, w]) => w > 0).sort((a, b) => b[1] - a[1]);
+    for (const [key, w] of entries.slice(0, 4)) {
+      chips.push(`<span class="crit-chip weight"><b>${esc(prioName(key))}</b> %${fmtWeight(w)}</span>`);
+    }
+    if (entries.length > 4) chips.push(`<span class="crit-chip more">+${entries.length - 4} öncelik daha</span>`);
+    wrap.innerHTML = chips.join('');
+    const edit = $('#edit-search-btn');
+    if (edit) edit.href = buildEditUrl(c);
+    const fresh = $('#new-search-btn');
+    if (fresh) fresh.href = 'index.html#bul';
+    document.title = 'Sonuçlar — En İyi Tel';
+  }
+
+  function bindResultsEvents() {
+    $('#sort-select')?.addEventListener('change', (e) => {
+      state.sort = e.target.value;
+      renderList();
+    });
+    $('#empty-widen')?.addEventListener('click', () => {
+      const c = state.lastCriteria || {};
+      const next = { ...c, min: 0, max: c.max ? Math.ceil((c.max * 1.25) / 1000) * 1000 : null };
+      location.href = buildResultsUrl(next);
+    });
+    $('#empty-clear')?.addEventListener('click', () => {
+      const c = state.lastCriteria || {};
+      location.href = buildResultsUrl({ ...c, brands: [] });
+    });
+    $('#compare-open')?.addEventListener('click', openCompareModal);
+    $('#compare-clear')?.addEventListener('click', () => {
+      state.compare.clear();
+      syncCompareButtons();
+      updateCompareBar();
+    });
+  }
+
+  /* ------------------------------ meta / istatistik ------------------------------ */
+  function renderHeroStats(stats) {
+    if (!stats) return;
+    $('#stat-phones').textContent = stats.catalogPhones > 0 ? fmtNum(stats.catalogPhones) : '—';
+    $('#stat-prices').textContent = stats.withPrice > 0 ? fmtNum(stats.withPrice) : '—';
+  }
+
+  function renderSourceStats(meta, stats) {
+    const wrap = $('#source-stats');
+    if (!wrap || !stats) return;
+    const tiles = [
+      [fmtNum(stats.catalogPhones), 'taranan telefon kaydı'],
+      [fmtNum(stats.withPrice), 'canlı fiyatlı model'],
+      [fmtNum(stats.withSpecs), 'teknik özellikli model'],
+      [fmtNum(stats.lists), 'marka listesi'],
+      [stats.lastPriceAt ? fmtShortDate(stats.lastPriceAt) : '—', 'son fiyat kontrolü'],
+    ];
+    wrap.innerHTML = tiles.map(([v, l]) => `<div class="stat-tile"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
+  }
+
+  /* ------------------------------ form: bütçe ------------------------------ */
+  function renderBudgetPresets() {
+    const wrap = $('#budget-presets');
+    wrap.innerHTML = state.presets
+      .map((p) => `<button type="button" class="chip" data-preset="${esc(p.key)}">${esc(p.label)}</button>`)
+      .join('');
+    highlightBudgetPreset();
+  }
+
+  function highlightBudgetPreset() {
+    const curMin = state.min || 0;
+    const curMax = state.max || null;
+    $$('#budget-presets [data-preset]').forEach((btn) => {
+      const p = state.presets.find((x) => x.key === btn.dataset.preset);
+      const on = p && (p.min || 0) === curMin && (p.max || null) === curMax;
+      btn.classList.toggle('active', !!on);
+    });
+    updateBudgetNote();
+  }
+
+  function syncBudgetInputs() {
+    $('#budget-min').value = state.min ? fmtNum(state.min) : '';
+    $('#budget-max').value = state.max ? fmtNum(state.max) : '';
+    highlightBudgetPreset();
+  }
+
+  function updateBudgetNote() {
+    const note = $('#budget-note');
+    if (!note) return;
+    const span = note.querySelector('span');
+    if (state.max != null && state.min > state.max) {
+      note.classList.add('warn');
+      span.textContent = 'En az değeri en çok değerinden büyük; aramada otomatik yer değiştirilir.';
+    } else if (state.max == null) {
+      note.classList.remove('warn');
+      span.textContent = 'Üst sınır yok: bütçene uyan tüm telefonlar listelenir.';
+    } else {
+      note.classList.remove('warn');
+      span.textContent = 'Fiyatlar Akakçe’deki en düşük satıcı teklifine göre canlı kontrol edilir.';
+    }
+  }
+
+  /* ------------------------------ form: markalar ------------------------------ */
+  function renderBrands() {
+    const wrap = $('#brand-chips');
+    const popular = state.meta?.popularBrandCount || 14;
+    const list = state.brands.filter((b, i) => state.showAllBrands || i < popular || state.selectedBrands.has(b.slug));
+    const allActive = state.selectedBrands.size === 0;
+    wrap.innerHTML =
+      `<button type="button" class="chip ${allActive ? 'active' : ''}" data-brand="" title="Popüler markaların tamamı">Tümü</button>` +
+      list
+        .map(
+          (b) =>
+            `<button type="button" class="chip ${state.selectedBrands.has(b.slug) ? 'active' : ''}" data-brand="${esc(b.slug)}" aria-pressed="${state.selectedBrands.has(b.slug)}"><span class="brand-initial">${esc(b.name.charAt(0))}</span>${esc(b.name)}</button>`
+        )
+        .join('');
+    const toggle = $('#brands-toggle');
+    toggle.textContent = state.showAllBrands ? 'Daha az göster' : `Tüm markalar (${state.brands.length || ''})`;
+    toggle.setAttribute('aria-expanded', String(state.showAllBrands));
+  }
+
+  /* ------------------------------ form: profil & öncelikler ------------------------------ */
+  const sameWeights = (a, b) => {
+    const ka = Object.keys(a).filter((k) => a[k] > 0);
+    const kb = Object.keys(b).filter((k) => b[k] > 0);
+    if (ka.length !== kb.length) return false;
+    return ka.every((k) => Math.abs((a[k] || 0) - (b[k] || 0)) < 0.001);
+  };
+
+  function activeProfileKey() {
+    const p = state.profiles.find((x) => sameWeights(x.weights, state.weights));
+    return p ? p.key : null;
+  }
+
+  function applyProfile(key, { silent = false } = {}) {
+    const p = state.profiles.find((x) => x.key === key) || state.profiles[0];
+    if (!p) return;
+    state.lastProfileKey = p.key;
+    state.weights = { ...p.weights };
+    state.track = { lastKey: null, runKey: null, runDonor: null };
+    state.manual = new Set();
+    if (!silent) {
+      renderProfiles();
+      renderPriorities();
+    }
+  }
+
+  function renderProfiles() {
+    const wrap = $('#profile-grid');
+    const activeKey = activeProfileKey();
+    wrap.innerHTML = state.profiles
+      .map((p) => {
+        const on = p.key === activeKey;
+        return `<button type="button" class="profile-card ${on ? 'active' : ''}" data-profile="${esc(p.key)}" role="radio" aria-checked="${on}">
+          <span class="p-icon">${icon(p.icon)}</span>
+          <span class="p-check">${icon('check')}</span>
+          <b>${esc(p.name)}</b>
+          <small>${esc(p.desc || '')}</small>
+        </button>`;
+      })
+      .join('');
+  }
+
+  const prioOrder = () => state.priorities.map((p) => p.key);
+  const totalWeight = () => WM.sumWeights(state.weights);
+  const activeKeysInOrder = () => WM.activeKeys(state.weights, prioOrder());
+  const prioName = (key) => state.priorities.find((p) => p.key === key)?.name || key;
+
+  /**
+   * Öncelik satırları: her kriter için onay kutusu, yüzde kutusu (−/+), kaydırıcı.
+   * Seçili profilin yüzdeleri burada hazır gelir; toplam her zaman %100'dür.
+   * Etkin bir önceliğin üst sınırı 100 − (diğer etkin öncelik sayısı)dır; herkes en az %1 kalır.
+   */
+  function renderPriorities() {
+    const wrap = $('#priority-grid');
+    const n = activeKeysInOrder().length;
+    const maxAllowed = n > 1 ? 100 - (n - 1) : 100;
+    const minAllowed = n > 1 ? 1 : 100;
+    wrap.innerHTML = state.priorities
+      .map((p) => {
+        const w = state.weights[p.key] || 0;
+        const on = w > 0;
+        const locked = on && n === 1; // tek öncelik: ağırlığı %100 olarak kilitli
+        const tab = on && !locked ? '0' : '-1';
+        const dis = locked ? 'disabled' : '';
+        const lockTitle = locked ? 'Tek öncelikte ağırlık %100 olarak kalır; değiştirmek için başka bir öncelik ekle' : '';
+        return `<div class="prio-row ${on ? 'active' : ''}" data-priority="${esc(p.key)}">
+          <button type="button" class="prio-toggle" data-act="toggle" aria-pressed="${on}" title="${esc(p.desc || p.name)}">
+            <span class="prio-check">${icon('check')}</span>
+            <span class="prio-icon">${icon(p.icon)}</span>
+            <span class="prio-name"><b>${esc(p.name)}</b><small>${esc(p.desc || '')}</small></span>
+          </button>
+          <input type="range" class="prio-slider" min="${on ? minAllowed : 1}" max="${on ? maxAllowed : 100}" step="1" value="${on ? w : 0}" data-act="range" aria-label="${esc(p.name)} ağırlık kaydırıcısı" tabindex="${tab}" ${dis}>
+          <div class="prio-control">
+            <button type="button" class="step-btn" data-act="dec" aria-label="${esc(p.name)} yüzdesini azalt" title="${esc(lockTitle || '−5')}" tabindex="${tab}" ${dis}>−</button>
+            <label class="pct-field" title="${esc(lockTitle)}"><input type="number" inputmode="numeric" min="${on ? minAllowed : 0}" max="${on ? maxAllowed : 100}" step="5" value="${on ? fmtWeight(w) : 0}" data-act="input" aria-label="${esc(p.name)} yüzdesi" tabindex="${tab}" ${dis}><span>%</span></label>
+            <button type="button" class="step-btn" data-act="inc" aria-label="${esc(p.name)} yüzdesini artır" title="${esc(lockTitle || '+5')}" tabindex="${tab}" ${dis}>+</button>
+          </div>
+        </div>`;
+      })
+      .join('');
+    syncPriorityMeta();
+  }
+
+  /** Profil kartları, "Özel seçim" etiketi ve toplam yüzde göstergesini mevcut ağırlıklara göre eşitler. */
+  function syncPriorityMeta() {
+    const activeKey = activeProfileKey();
+    $$('#profile-grid .profile-card').forEach((card) => {
+      const on = card.dataset.profile === activeKey;
+      card.classList.toggle('active', on);
+      card.setAttribute('aria-checked', String(on));
+    });
+    const custom = activeKey === null;
+    $('#custom-tag').classList.toggle('hidden', !custom);
+    $('#priorities-reset').classList.toggle('hidden', !custom);
+
+    const total = totalWeight();
+    const n = activeKeysInOrder().length;
+    $('#prio-summary').classList.toggle('warn', total !== 100);
+    $('#prio-total-value').textContent = `%${fmtWeight(total)}`;
+    $('#prio-total-fill').style.width = `${Math.max(0, Math.min(100, total))}%`;
+    $('#prio-note').textContent = n <= 1
+      ? 'Tek öncelik seçili olduğu için ağırlığı %100’dür. Başka bir öncelik eklersen paylaşım otomatik dengelenir.'
+      : 'Toplam her zaman %100 kalır: kaydırıcı ve +/− ile artırdığında fark önce en son değiştirdiğin öncelikten (o yoksa en yüksek paylıdan) düşülür. Kutuya elle yazdığın yüzdeler sabit kalır; dengeleme diğer önceliklerden yapılır.';
+  }
+
+  /** Etkin satırların yüzde kutusu ve kaydırıcısını mevcut ağırlıklarla eşitler (tam yeniden çizim yapmaz). */
+  function syncWeightRows() {
+    for (const p of state.priorities) {
+      const row = $(`.prio-row[data-priority="${p.key}"]`);
+      if (!row) continue;
+      const w = state.weights[p.key];
+      if (!(w > 0)) continue;
+      const num = row.querySelector('input[data-act="input"]');
+      const range = row.querySelector('input[data-act="range"]');
+      if (num) num.value = String(w);
+      if (range) range.value = String(w);
+    }
+    syncPriorityMeta();
+  }
+
+  /**
+   * key'in yüzdesini hedefe çeker; farkı WeightModel kurallarıyla diğer önceliklere dağıtır.
+   * Toplam her zaman %100 kalır. typed=true → sayı kutusuna elle yazıldı (değer sabitlenir).
+   */
+  function changePriorityTo(key, target, { typed = false } = {}) {
+    const raw = Math.round(Number(target));
+    if (!Number.isFinite(raw)) return;
+    const n = activeKeysInOrder().length;
+    const maxAllowed = n > 1 ? 100 - (n - 1) : 100;
+    WM.adjust(state.weights, state.track, prioOrder(), state.manual, key, raw, { typed });
+    // Sessizce kırpıldıysa (ör. 100 yazıldı ama en fazla 94 olabiliyorsa) kullanıcıyı bilgilendir
+    if (raw > maxAllowed) toast(`Diğer öncelikler en az %1 kalmalı: ${prioName(key)} en fazla %${maxAllowed} olabilir.`);
+    syncWeightRows();
+  }
+
+  /** −/+ düğmeleri: 5'er puanlık adım (sınırlar içinde kalır, toplam yine %100). */
+  function stepPriority(key, delta) {
+    const cur = state.weights[key] || 0;
+    if (!(cur > 0)) return;
+    const n = activeKeysInOrder().length;
+    if (n <= 1) { toast('Tek öncelik seçiliyken ağırlığı %100 olarak kalır.'); return; }
+    const maxAllowed = 100 - (n - 1);
+    const target = Math.max(1, Math.min(maxAllowed, cur + delta));
+    if (target === cur) {
+      toast(delta > 0
+        ? `${prioName(key)} en fazla %${maxAllowed} olabilir; diğer öncelikler en az %1 kalmalı.`
+        : `${prioName(key)} en az %1 olabilir; tamamen kaldırmak için kutucuğunu boşalt.`);
+      return;
+    }
+    changePriorityTo(key, target, { typed: false });
+  }
+
+  /** Pasif önceliği etkinleştirir: varsayılan %10 pay diğerlerinden (önce tercih edilenden) düşülür. */
+  function togglePriorityOn(key) {
+    WM.enable(state.weights, state.track, prioOrder(), state.manual, key, 10);
+    renderPriorities();
+  }
+
+  /** Etkin önceliği kapatır: payı tercih edilen (yoksa en yüksek paylı) önceliğe aktarılır. */
+  function togglePriorityOff(key) {
+    const ok = WM.disable(state.weights, state.track, prioOrder(), state.manual, key);
+    if (!ok) {
+      toast('En az bir öncelik seçili kalmalı.');
+      renderPriorities(); // görünümü mevcut duruma geri döndür (ör. 0 yazılan kutu 100 olsun)
+      return;
+    }
+    renderPriorities();
+  }
+
+  function cleanWeights() {
+    const out = {};
+    for (const p of state.priorities) {
+      const n = Math.round(Number(state.weights[p.key]));
+      if (Number.isInteger(n) && n > 0) out[p.key] = n;
+    }
+    return Object.keys(out).length
+      ? out
+      : { ...(state.profiles.find((p) => p.key === 'balanced')?.weights || { camera: 20, battery: 20, performance: 15, display: 12, value: 18, updates: 10, compact: 5 }) };
+  }
+
+  /* ------------------------------ arama akışı (sonuç sayfası) ------------------------------ */
+  function resetScanUI() {
+    state.scan = { stage: 'idle', done: 0, total: 0, candidates: 0, found: 0, warnings: [], hitIds: new Set() };
+    $('.scan-card').classList.remove('complete');
+    $$('#scan-steps li').forEach((li) => li.classList.remove('active', 'done'));
+    const bar = $('#scan-bar');
+    bar.classList.remove('indeterminate');
+    bar.style.width = '0%';
+    $('#scan-title').textContent = 'Telefonlar taranıyor…';
+    $('#scan-message').textContent = 'Bağlanıyor…';
+    $('#scan-step-label').textContent = 'Adım 1 / 3 · Adayları topla';
+    $('#scan-counter').textContent = '';
+    $('#scan-now-text').textContent = 'Hazırlanıyor…';
+    $('#scan-ticker').innerHTML = '';
+    $('#scan-warnings').classList.add('hidden');
+    $('#scan-warnings').innerHTML = '';
+  }
+
+  /** Sonuç sayfası açılır açılmaz URL'deki kriterlerle canlı taramayı başlatır. */
+  async function startSearch(criteria) {
+    if (state.scanning) return;
+    const c = criteria || state.lastCriteria || parseCriteriaFromUrl();
+    state.lastCriteria = c;
+    state.weights = { ...c.weights };
+
+    // sıfırla
+    const seq = ++state.searchSeq;
+    state.scanning = true;
+    state.items = [];
+    state.summary = null;
+    state.resultsReady = false;
+    state.compare.clear();
+    state.sort = 'match';
+    const sortSel = $('#sort-select');
+    if (sortSel) sortSel.value = 'match';
+    updateCompareBar();
+    resetScanUI();
+    $('#results').classList.add('hidden');
+    $('#scan').classList.remove('hidden');
+
+    const params = new URLSearchParams();
+    if (c.brands.length) params.set('brands', c.brands.join(','));
+    if (c.min > 0) params.set('min', String(c.min));
+    if (c.max != null) params.set('max', String(c.max));
+    params.set('w', JSON.stringify(c.weights));
+    if (c.live != null && c.live !== '') params.set('live', String(c.live));
+
+    if (state.controller) state.controller.abort();
+    const controller = new AbortController();
+    state.controller = controller;
+
+    try {
+      const res = await fetch('/api/recommend?' + params.toString(), {
+        signal: controller.signal,
+        headers: { Accept: 'application/x-ndjson' },
+      });
+      if (!res.ok || !res.body) throw new Error('Sunucu yanıtı: ' + res.status);
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let idx;
+        while ((idx = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, idx).trim();
+          buf = buf.slice(idx + 1);
+          if (!line) continue;
+          try {
+            handleEvent(JSON.parse(line));
+          } catch (err) {
+            console.warn('Olay ayrıştırılamadı', err);
+          }
+        }
+      }
+      if (buf.trim()) {
+        try { handleEvent(JSON.parse(buf)); } catch { /* yoksay */ }
+      }
+      if (state.scanning) finishScanWithoutDone();
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+      console.error(err);
+      state.scanning = false;
+      failScan('Sunucuya ulaşılamadı ya da bağlantı koptu. Kriterleri değiştirip tekrar deneyebilirsin.');
+    }
+  }
+
+  function finishScanWithoutDone() {
+    state.scanning = false;
+    if (state.resultsReady) {
+      $('#scan').classList.add('hidden');
+      $('#results').classList.remove('hidden');
+      renderResults();
+      scrollToEl($('#results'));
+    } else {
+      failScan('Bağlantı beklenmedik şekilde sona erdi. Lütfen tekrar dene.');
+    }
+  }
+
+  function failScan(message) {
+    $('#scan-title').textContent = 'Tarama tamamlanamadı';
+    $('#scan-message').textContent = message;
+    $$('#scan-steps li').forEach((li) => li.classList.remove('active'));
+    $('#scan-bar').classList.remove('indeterminate');
+    $('#scan-bar').style.width = '0%';
+    $('#scan-counter').textContent = '';
+    toast(message);
+  }
+
+  function handleEvent(evt) {
+    switch (evt.type) {
+      case 'status': onStatus(evt); break;
+      case 'warn': onWarn(evt); break;
+      case 'candidates': onCandidates(evt); break;
+      case 'hit': onHit(evt); break;
+      case 'scan': onScan(evt); break;
+      case 'results': onResults(evt); break;
+      case 'done': onDone(evt); break;
+      case 'error': onServerError(evt); break;
+      default: break;
+    }
+  }
+
+  function setStage(stage) {
+    const idx = stage === 'done' ? 3 : Math.max(0, STAGE_ORDER.indexOf(stage));
+    $$('#scan-steps li').forEach((li, i) => {
+      li.classList.toggle('done', i < idx);
+      li.classList.toggle('active', stage !== 'done' && i === idx);
+    });
+    const stepNo = stage === 'done' ? 3 : Math.min(3, idx + 1);
+    $('#scan-step-label').textContent = `Adım ${stepNo} / 3 · ${STAGE_LABELS[stage] || ''}`;
+    $('#scan-title').textContent = STAGE_TITLES[stage] || 'Telefonlar taranıyor…';
+  }
+
+  function setProgress({ pct, text, indeterminate }) {
+    const bar = $('#scan-bar');
+    bar.classList.toggle('indeterminate', !!indeterminate);
+    if (!indeterminate) bar.style.width = `${Math.max(0, Math.min(100, pct || 0))}%`;
+    if (text != null) $('#scan-counter').textContent = text;
+  }
+
+  function onStatus(evt) {
+    if (evt.stage && evt.stage !== state.scan.stage) {
+      state.scan.stage = evt.stage;
+      setStage(evt.stage);
+      if (evt.stage === 'enrich') setProgress({ pct: 0, text: '', indeterminate: true });
+      if (evt.stage === 'score') setProgress({ pct: 100, text: '', indeterminate: false });
+    }
+    if (evt.message) $('#scan-message').textContent = evt.message;
+    if (evt.stage === 'discover' && evt.progress && evt.progress.total) {
+      setProgress({
+        pct: (evt.progress.done / evt.progress.total) * 100,
+        text: `${evt.progress.done} / ${evt.progress.total} marka`,
+        indeterminate: false,
+      });
+    }
+  }
+
+  function onWarn(evt) {
+    const msg = String(evt.message || '').trim();
+    if (!msg) return;
+    if (!state.scan.warnings.includes(msg)) state.scan.warnings.push(msg);
+    const box = $('#scan-warnings');
+    const shown = state.scan.warnings.slice(-2);
+    const extra = state.scan.warnings.length - shown.length;
+    box.innerHTML =
+      shown.map((m) => `<div>${icon('warn')} ${esc(m)}</div>`).join('') +
+      (extra > 0 ? `<div>+${extra} uyarı daha</div>` : '');
+    box.classList.remove('hidden');
+  }
+
+  function onCandidates(evt) {
+    state.scan.candidates = evt.total || 0;
+    $('#scan-message').textContent = `${evt.message || ''} Şimdi fiyatlar ve teknik özellikler kontrol ediliyor…`.trim();
+    setProgress({ pct: 100, text: `${fmtNum(evt.total)} aday`, indeterminate: false });
+  }
+
+  function onHit(evt) {
+    const it = evt.item;
+    if (!it || state.scan.hitIds.has(it.id)) return;
+    state.scan.hitIds.add(it.id);
+    state.scan.found++;
+    const ticker = $('#scan-ticker');
+    const row = document.createElement('div');
+    row.className = 'tick-row';
+    row.innerHTML = `<span class="tick-thumb">${it.image ? `<img src="${esc(it.image)}" alt="" referrerpolicy="no-referrer" loading="lazy" onerror="this.remove()">` : icon('display')}</span>
+      <span class="tick-name">${esc(it.name)}</span>
+      <span class="src-badge ${evt.source === 'live' ? 'live' : 'cache'}">${evt.source === 'live' ? 'canlı' : 'önbellek'}</span>
+      <span class="tick-price">${tl(it.price)}</span>`;
+    ticker.prepend(row);
+    while (ticker.children.length > 5) ticker.lastElementChild.remove();
+  }
+
+  function onScan(evt) {
+    const st = SCAN_STATUS[evt.status] || ['kontrol edildi', ''];
+    const now = $('#scan-now-text');
+    now.innerHTML = `${esc(evt.name)} <span class="now-status ${st[1]}">— ${esc(st[0])}</span>`;
+    setProgress({
+      pct: evt.total ? (evt.done / evt.total) * 100 : 0,
+      text: `${evt.done} / ${evt.total} model`,
+      indeterminate: evt.total === 0,
+    });
+  }
+
+  function onResults(evt) {
+    state.items = Array.isArray(evt.items) ? evt.items : [];
+    state.summary = evt.summary || null;
+    state.resultsReady = true;
+    state.listLimit = 24;
+    renderResults();
+  }
+
+  function onDone(evt) {
+    state.scanning = false;
+    if (evt.summary) state.summary = evt.summary;
+    const s = state.summary || {};
+    setStage('done');
+    $('.scan-card').classList.add('complete');
+    setProgress({ pct: 100, text: '', indeterminate: false });
+    $('#scan-title').textContent = s.eligible > 0 ? `${s.eligible} uygun telefon bulundu!` : 'Tarama tamamlandı';
+    $('#scan-message').textContent = s.eligible > 0
+      ? `${s.scannedLive || 0} model canlı tarandı, ${s.fromCache || 0} model önbellekten geldi. En iyi eşleşmeler hazırlanıyor…`
+      : 'Kriterlere uyan bir model çıkmadı; önerileri birazdan göstereceğiz.';
+    const now = $('#scan-now-text');
+    now.textContent = 'Tamamlandı';
+    const seq = state.searchSeq;
+    setTimeout(() => {
+      if (seq !== state.searchSeq) return; // bu arada yeni bir arama başladıysa karışma
+      $('#scan').classList.add('hidden');
+      const results = $('#results');
+      results.classList.remove('hidden');
+      renderResults();
+      scrollToEl(results);
+    }, 520);
+  }
+
+  function onServerError(evt) {
+    state.scanning = false;
+    failScan(evt.message || 'Sunucu tarafında bir hata oluştu.');
+  }
+
+  /* ------------------------------ sonuçlar ------------------------------ */
+  function hlValue(it, label) {
+    const h = (it.highlights || []).find((x) => x.label === label);
+    return h ? h.value : '—';
+  }
+  function hlIcon(it, label) {
+    const h = (it.highlights || []).find((x) => x.label === label);
+    return h ? h.icon : 'star';
+  }
+
+  function ringSvg(pct, cls = '') {
+    const r = 30;
+    const c = 2 * Math.PI * r;
+    const val = Math.max(0, Math.min(100, Number(pct) || 0));
+    const off = c * (1 - val / 100);
+    return `<div class="match-ring ${cls}" title="Kriterlerine uyum puanı: %${val}">
+      <svg viewBox="0 0 70 70" aria-hidden="true">
+        <defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d4ff5c"/><stop offset="1" stop-color="#4fe3c1"/></linearGradient></defs>
+        <circle class="ring-bg" cx="35" cy="35" r="${r}"/>
+        <circle class="ring-val" cx="35" cy="35" r="${r}" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}"/>
+      </svg>
+      <div class="ring-text"><b>${val}</b><span>uyum</span></div>
+    </div>`;
+  }
+
+  function isCompared(id) {
+    return state.compare.has(String(id));
+  }
+
+  function compareBtn(id, variant = 'ghost') {
+    const on = isCompared(id);
+    if (variant === 'icon') {
+      return `<button type="button" class="icon-btn btn-compare ${on ? 'active' : ''}" data-action="compare" data-id="${esc(id)}" title="${on ? 'Karşılaştırmadan çıkar' : 'Karşılaştırmaya ekle'}" aria-label="${on ? 'Karşılaştırmadan çıkar' : 'Karşılaştırmaya ekle'}" aria-pressed="${on}">${icon('compare')}</button>`;
+    }
+    return `<button type="button" class="btn-ghost btn-sm btn-compare ${on ? 'active' : ''}" data-action="compare" data-id="${esc(id)}" aria-pressed="${on}">${icon('compare')} ${on ? 'Karşılaştırmada' : 'Karşılaştır'}</button>`;
+  }
+
+  function priceLink(it) {
+    return it.price?.cheapest?.url || `https://www.akakce.com/arama/?q=${encodeURIComponent(it.name)}`;
+  }
+
+  function renderWinner(it) {
+    const brandLine = [it.makerName, it.announced].filter(Boolean).join(' · ');
+    const highlights = (it.highlights || []).slice(0, 6)
+      .map((h) => `<div class="hl"><div class="hl-top">${icon(h.icon)}<span>${esc(h.label)}</span></div><b>${esc(h.value)}</b></div>`)
+      .join('');
+    const reasons = (it.reasons || []).map((r) => `<li><span class="ck">${icon('check')}</span><span>${esc(r)}</span></li>`).join('');
+    const cautions = (it.cautions || []).map((c) => `<span class="caution">${icon('warn')}${esc(c)}</span>`).join('');
+    const priceNote = [
+      it.price?.storageGB ? `${it.price.storageGB} GB` : null,
+      it.price?.offerCount ? `${it.price.offerCount} satıcı teklifi` : null,
+      'Akakçe en düşük fiyat',
+    ].filter(Boolean).join(' · ');
+
+    return `<article class="winner-card" data-id="${esc(it.id)}">
+      <div class="winner-badge">${icon('trophy')} En İyi Eşleşme</div>
+      <div class="winner-top">
+        <div class="winner-media">${imgHtml(it.image, it.name, { eager: true }) || `<div class="placeholder">${icon('display')}</div>`}</div>
+        <div class="winner-info">
+          <div class="winner-title-row">
+            <div>
+              <div class="winner-brand">${esc(brandLine)}</div>
+              <h3 class="winner-name">${esc(it.name)}</h3>
+            </div>
+            ${ringSvg(it.match)}
+          </div>
+          <div class="price-row">
+            <span class="price">${tl(it.price?.bestPrice)}</span>
+            <span class="price-note"><span class="store-dot"></span>${esc(priceNote)}</span>
+          </div>
+          <div class="highlights">${highlights}</div>
+          ${reasons ? `<div class="why"><h4>Neden bu telefon?</h4><ul>${reasons}</ul></div>` : ''}
+          ${cautions ? `<div class="cautions">${cautions}</div>` : ''}
+          <div class="card-actions">
+            <button type="button" class="btn-primary btn-sm" data-action="detail" data-id="${esc(it.id)}">Detayları İncele ${icon('arrow')}</button>
+            <a class="btn-ghost btn-sm btn-accent-ghost" href="${esc(priceLink(it))}" target="_blank" rel="noopener">${icon('external')} Akakçe'de Fiyatları Gör</a>
+            ${compareBtn(it.id)}
+          </div>
+        </div>
+      </div>
+    </article>`;
+  }
+
+  function renderRunner(it) {
+    const brandLine = [it.makerName, it.announced].filter(Boolean).join(' · ');
+    const chips = [
+      hlValue(it, 'Ekran'),
+      hlValue(it, 'İşlemci'),
+      hlValue(it, 'Batarya'),
+    ].filter((x) => x && x !== '—').map((x) => `<span class="mini-chip">${esc(x)}</span>`).join('');
+    return `<article class="runner-card" data-id="${esc(it.id)}">
+      <div class="runner-head">
+        <span class="rank-pill">#${it.rank}. sıra</span>
+        ${ringSvg(it.match, 'xs')}
+      </div>
+      <div class="runner-body">
+        <div class="runner-media">${imgHtml(it.image, it.name) || `<div class="placeholder">${icon('display')}</div>`}</div>
+        <div class="runner-info">
+          <div class="winner-brand">${esc(brandLine)}</div>
+          <h3 class="runner-name">${esc(it.name)}</h3>
+          <div class="runner-price">${tl(it.price?.bestPrice)}<small>Akakçe en düşük</small></div>
+        </div>
+      </div>
+      <div class="runner-chips">${chips}</div>
+      <div class="runner-actions">
+        <button type="button" class="btn-ghost btn-sm" data-action="detail" data-id="${esc(it.id)}">${icon('info')} Detaylar</button>
+        ${compareBtn(it.id, 'icon')}
+        <a class="icon-link" href="${esc(priceLink(it))}" target="_blank" rel="noopener" title="Akakçe'de fiyatları gör" aria-label="Akakçe'de fiyatları gör">${icon('external')}</a>
+      </div>
+    </article>`;
+  }
+
+  /** Sonuç sayfasındaki özet satırı (kriterler üstteki çubukta; burada tarama istatistikleri var). */
+  function resultsSubtitle() {
+    const s = state.summary;
+    if (!s) return '';
+    const secs = Math.max(0.1, (s.elapsedMs || 0) / 1000);
+    const parts = [
+      `<b>${fmtNum(s.eligible)}</b> uygun model`,
+      `${fmtNum(s.totalCandidates)} aday tarandı`,
+      `${fmtNum(s.scannedLive || 0)} canlı sorgu`,
+      `${secs.toFixed(1).replace('.', ',')} sn`,
+    ];
+    const updated = state.items.map((i) => i.price?.fetchedAt).filter(Boolean);
+    const lastUpdate = updated.length ? Math.max(...updated) : s.timestamp;
+    return `${parts.join(' <span class="sep">·</span> ')} <span class="sep">·</span> fiyatlar ${esc(fmtDate(lastUpdate))} itibarıyla`;
+  }
+
+  function renderResults() {
+    const { items, summary } = state;
+    $('#results-sub').innerHTML = resultsSubtitle();
+
+    const podium = $('#podium');
+    const empty = $('#empty-state');
+    const all = $('#all-results');
+
+    if (!items.length) {
+      podium.innerHTML = '';
+      podium.classList.add('hidden');
+      all.classList.add('hidden');
+      empty.classList.remove('hidden');
+      const c = state.lastCriteria || {};
+      const s = summary || {};
+      const range = c.max != null ? (c.min ? `${tl(c.min)} – ${tl(c.max)}` : `${tl(c.max)}’ye kadar`) : 'fark etmez';
+      $('#empty-text').textContent = `Seçtiğin kriterlere uyan bir telefon bulunamadı (bütçe: ${range})${s.totalCandidates ? `. ${s.totalCandidates} aday tarandı` : ''}. Bütçeyi genişletmeyi ya da marka seçimini kaldırmayı dene.`;
+      $('#empty-widen').classList.toggle('hidden', c.max == null);
+      $('#empty-clear').classList.toggle('hidden', !(c.brands && c.brands.length));
+      updateCompareBar();
+      return;
+    }
+
+    empty.classList.add('hidden');
+    podium.classList.remove('hidden');
+    all.classList.remove('hidden');
+
+    const top = items.slice(0, 3);
+    podium.className = 'podium' + (top.length === 1 ? ' solo' : top.length === 2 ? ' duo' : '');
+    let html = renderWinner(top[0]);
+    if (top.length > 1) {
+      html += `<div class="runner-col">${top.slice(1).map(renderRunner).join('')}</div>`;
+    }
+    podium.innerHTML = html;
+
+    renderList();
+    renderInlineCompare();
+    updateCompareBar();
+  }
+
+  function sortedItems() {
+    const items = [...state.items];
+    const sc = (it, k) => it.scores?.[k] ?? 0;
+    switch (state.sort) {
+      case 'price-asc': return items.sort((a, b) => a.price.bestPrice - b.price.bestPrice);
+      case 'price-desc': return items.sort((a, b) => b.price.bestPrice - a.price.bestPrice);
+      case 'value': return items.sort((a, b) => sc(b, 'value') - sc(a, 'value') || b.match - a.match);
+      case 'performance': return items.sort((a, b) => sc(b, 'performance') - sc(a, 'performance') || b.match - a.match);
+      case 'camera': return items.sort((a, b) => sc(b, 'camera') - sc(a, 'camera') || b.match - a.match);
+      case 'battery': return items.sort((a, b) => sc(b, 'battery') - sc(a, 'battery') || b.match - a.match);
+      case 'display': return items.sort((a, b) => sc(b, 'display') - sc(a, 'display') || b.match - a.match);
+      case 'new': return items.sort((a, b) => (b.announcedTs || 0) - (a.announcedTs || 0));
+      default: return items.sort((a, b) => a.rank - b.rank);
+    }
+  }
+
+  function renderList() {
+    const wrap = $('#result-list');
+    const items = sortedItems();
+    $('#result-count').textContent = String(state.items.length);
+    const shown = items.slice(0, state.listLimit);
+    const rest = items.length - shown.length;
+    wrap.innerHTML = shown
+      .map((it) => {
+        const chips = [
+          hlValue(it, 'Ekran'),
+          hlValue(it, 'İşlemci'),
+          hlValue(it, 'Batarya'),
+          (hlValue(it, 'Kamera') || '').split(' + ')[0],
+        ].filter((x) => x && x !== '—');
+        const on = isCompared(it.id);
+        return `<article class="result-row ${it.rank <= 3 ? 'top3' : ''}" data-id="${esc(it.id)}">
+          <div class="rank">#${it.rank}</div>
+          <div class="thumb">${imgHtml(it.image, it.name) || icon('display')}</div>
+          <div class="row-main">
+            <div class="row-title"><h4>${esc(it.name)}</h4><span class="brand-tag">${esc(it.makerName)}</span></div>
+            <div class="row-chips">${chips.map((c) => `<span class="mini-chip">${esc(c)}</span>`).join('')}</div>
+            <div class="match-bar" title="Kriterlerine uyum puanı"><div class="bar"><i style="width:${it.match}%"></i></div><span>%${it.match} uyum</span></div>
+          </div>
+          <div class="row-price"><b>${tl(it.price?.bestPrice)}</b><small>${it.price?.offerCount ? `${it.price.offerCount} teklif` : ''}</small></div>
+          <div class="row-actions">
+            <button type="button" class="icon-btn btn-compare ${on ? 'active' : ''}" data-action="compare" data-id="${esc(it.id)}" title="${on ? 'Karşılaştırmadan çıkar' : 'Karşılaştırmaya ekle'}" aria-label="Karşılaştırmaya ekle" aria-pressed="${on}">${icon('compare')}</button>
+            <button type="button" class="icon-btn" data-action="detail" data-id="${esc(it.id)}" title="Detayları incele" aria-label="Detayları incele">${icon('info')}</button>
+            <a class="icon-btn" href="${esc(priceLink(it))}" target="_blank" rel="noopener" title="Akakçe'de fiyatları gör" aria-label="Akakçe'de fiyatları gör">${icon('external')}</a>
+          </div>
+        </article>`;
+      })
+      .join('') +
+      (rest > 0
+        ? `<div class="show-more-wrap"><button type="button" class="btn-ghost" id="show-more-btn">Daha fazla göster (${rest} model daha)</button></div>`
+        : '');
+  }
+
+  /* ------------------------------ karşılaştırma ------------------------------ */
+  function syncCompareButtons() {
+    $$('.btn-compare').forEach((btn) => {
+      const on = isCompared(btn.dataset.id);
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', String(on));
+      if (btn.classList.contains('btn-ghost')) {
+        btn.innerHTML = `${icon('compare')} ${on ? 'Karşılaştırmada' : 'Karşılaştır'}`;
+      } else {
+        const label = on ? 'Karşılaştırmadan çıkar' : 'Karşılaştırmaya ekle';
+        btn.title = label;
+        btn.setAttribute('aria-label', label);
+      }
+    });
+  }
+
+  function toggleCompare(id) {
+    id = String(id);
+    if (state.compare.has(id)) {
+      state.compare.delete(id);
+    } else {
+      if (state.compare.size >= 3) {
+        toast('En fazla 3 telefonu karşılaştırabilirsin.');
+        return;
+      }
+      const it = state.items.find((x) => String(x.id) === id);
+      if (!it) return;
+      state.compare.set(id, it);
+    }
+    syncCompareButtons();
+    updateCompareBar();
+  }
+
+  function updateCompareBar() {
+    const bar = $('#compare-bar');
+    const shown = state.resultsReady && state.compare.size > 0 && !$('#results').classList.contains('hidden');
+    const show = shown && !state.scanning;
+    bar.classList.toggle('hidden', !show);
+    document.body.classList.toggle('has-compare', show);
+    if (!show) return;
+
+    const picks = [...state.compare.values()];
+    $('#compare-picked').innerHTML =
+      (picks.length === 1 ? '<span class="hint">Karşılaştırmak için en az 2 telefon seç:</span>' : '') +
+      picks
+        .map(
+          (it) =>
+            `<span class="picked-item">${it.image ? `<img src="${esc(it.image)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<span>${esc(it.name)}</span><button type="button" data-action="uncompare" data-id="${esc(it.id)}" aria-label="${esc(it.name)} seçimini kaldır">${icon('x')}</button></span>`
+        )
+        .join('');
+    const openBtn = $('#compare-open');
+    openBtn.disabled = picks.length < 2;
+    openBtn.innerHTML = `${icon('compare')} Karşılaştır${picks.length >= 2 ? ` (${picks.length})` : ''}`;
+  }
+
+  function cmpScoreCell(val) {
+    const v = Math.max(0, Math.min(100, Number(val) || 0));
+    return `<div class="cmp-score"><div class="bar"><i style="width:${v}%"></i></div><span>${v}</span></div>`;
+  }
+
+  function compareTableHtml(list) {
+    if (!list.length) return '';
+    const c = state.lastCriteria || {};
+    const budgetTxt = c.max != null ? (c.min ? `${tl(c.min)} – ${tl(c.max)}` : `${tl(c.max)}’ye kadar`) : 'Sınır yok';
+    const activeWeights = Object.entries(c.weights || {}).filter(([, w]) => w > 0).sort((a, b) => b[1] - a[1]);
+    const prName = (k) => state.priorities.find((p) => p.key === k)?.name || k;
+
+    const head = `<thead><tr><th>Karşılaştırma<span style="display:block;font-weight:500;color:var(--dim);font-size:.72rem;margin-top:2px">Bütçe: ${esc(budgetTxt)}</span></th>${list
+      .map(
+        (it) =>
+          `<th><div class="cmp-prod"><span class="cmp-thumb">${imgHtml(it.image, it.name) || ''}</span><div><span class="cmp-rank">${it.rank === 1 ? '🏆 En iyi eşleşme' : `#${it.rank}. sıra`}</span><b>${esc(it.name)}</b><small>${esc(it.makerName)}${it.announced ? ` · ${esc(it.announced)}` : ''}</small></div></div></th>`
+      )
+      .join('')}</tr></thead>`;
+
+    // Puan satırları (aktif öncelikler)
+    const maxWeight = activeWeights[0]?.[1] || 1;
+    const scoreRows = activeWeights
+      .map(([key, w]) => {
+        const cells = list
+          .map((it) => {
+            const n = it.scores?.[key] ?? 0;
+            const b = (it.breakdown || []).find((x) => x.key === key);
+            return `<td>${cmpScoreCell(n)}${b?.label ? `<small style="display:block;color:var(--muted);font-size:.74rem;margin-top:3px;line-height:1.4">${esc(b.label)}</small>` : ''}</td>`;
+          })
+          .join('');
+        return `<tr><th>${esc(prName(key))} <span class="w-pill">%${fmtWeight(w)}</span></th>${cells}</tr>`;
+      })
+      .join('');
+
+    const specRow = (label, fn) => {
+      const cells = list
+        .map((it) => {
+          const { html, best } = fn(it);
+          return `<td class="${best ? 'cmp-best' : ''}">${html}</td>`;
+        })
+        .join('');
+      return `<tr><th>${esc(label)}</th>${cells}</tr>`;
+    };
+
+    const prices = list.map((it) => it.price?.bestPrice ?? Infinity);
+    const minPrice = Math.min(...prices);
+    const maxMatch = Math.max(...list.map((it) => it.match));
+
+    const rows =
+      specRow('Uyum puanı', (it) => ({ html: cmpScoreCell(it.match), best: it.match === maxMatch && list.length > 1 })) +
+      specRow('Fiyat', (it) => ({
+        html: `<b style="font-family:var(--font-display);font-size:1rem">${tl(it.price?.bestPrice)}</b><small style="display:block;color:var(--muted);font-size:.74rem">${it.price?.storageGB ? `${it.price.storageGB} GB · ` : ''}${it.price?.offerCount || 0} teklif</small>`,
+        best: list.length > 1 && it.price?.bestPrice === minPrice,
+      })) +
+      specRow('Ekran', (it) => ({ html: esc(hlValue(it, 'Ekran')) })) +
+      specRow('İşlemci', (it) => ({ html: esc(hlValue(it, 'İşlemci')) })) +
+      specRow('Kamera', (it) => ({ html: esc(hlValue(it, 'Kamera')) })) +
+      specRow('Batarya', (it) => ({ html: esc(hlValue(it, 'Batarya')) })) +
+      specRow('Şarj', (it) => ({ html: esc(hlValue(it, 'Şarj')) })) +
+      specRow('Ağırlık', (it) => ({ html: esc(hlValue(it, 'Ağırlık')) })) +
+      specRow('Dayanıklılık', (it) => ({ html: esc(hlValue(it, 'Dayanıklılık')) })) +
+      specRow('Yazılım', (it) => ({ html: esc(hlValue(it, 'Yazılım')) })) +
+      specRow('Depolama', (it) => ({ html: esc(hlValue(it, 'Depolama')) })) +
+      specRow('Öne çıkanlar', (it) => ({
+        html: (it.reasons || []).slice(0, 3).map((r) => `<div style="margin-bottom:4px">${esc(r)}</div>`).join(''),
+      })) +
+      specRow('Dikkat', (it) => ({
+        html: (it.cautions || []).length ? it.cautions.map((r) => `<div style="margin-bottom:4px;color:#ffd699">${esc(r)}</div>`).join('') : '<span style="color:var(--muted)">Belirgin bir eksik yok</span>',
+      }));
+
+    return `<table class="cmp-table">${head}<tbody>${scoreRows}${rows}</tbody></table>`;
+  }
+
+  function renderInlineCompare() {
+    const box = $('#compare-inline');
+    const body = $('#compare-inline-body');
+    if (state.items.length < 2) {
+      box.classList.add('hidden');
+      body.innerHTML = '';
+      return;
+    }
+    box.classList.remove('hidden');
+    body.innerHTML = compareTableHtml(state.items.slice(0, 3));
+  }
+
+  function openCompareModal() {
+    const list = [...state.compare.values()].sort((a, b) => a.rank - b.rank);
+    if (list.length < 2) return;
+    $('#compare-body').innerHTML = `
+      <div class="cmp-modal-head">
+        <h3 id="compare-title">Telefon karşılaştırma</h3>
+        <p>${list.length} telefon, seçtiğin önceliklere göre yan yana. Yeşil değerler o satırdaki en iyi sonucu gösterir.</p>
+      </div>
+      <div class="compare-scroll" style="padding:0">${compareTableHtml(list)}</div>`;
+    openModal('compare-modal');
+  }
+
+  /* ------------------------------ modallar ------------------------------ */
+  function openModal(id) {
+    const m = $('#' + id);
+    if (!m) return;
+    m.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+    const body = $('.modal-body', m);
+    if (body) body.scrollTop = 0;
+  }
+
+  function closeModal(m) {
+    if (!m) return;
+    m.classList.add('hidden');
+    if (!$$('.modal:not(.hidden)').length) document.body.style.overflow = '';
+  }
+
+  async function loadDetail(id) {
+    if (state.detailCache.has(id)) return state.detailCache.get(id);
+    const res = await fetch('/api/phone/' + encodeURIComponent(id), { headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error('Detay alınamadı (' + res.status + ')');
+    const data = await res.json();
+    state.detailCache.set(id, data);
+    return data;
+  }
+
+  function detailSkeleton() {
+    return `<div class="dm-loading">
+      <div style="display:flex;gap:18px;align-items:center">
+        <div class="sk" style="width:170px;height:190px;border-radius:20px"></div>
+        <div style="flex:1"><div class="sk" style="height:14px;width:32%;margin-bottom:10px"></div><div class="sk" style="height:26px;width:70%;margin-bottom:12px"></div><div class="sk" style="height:22px;width:40%"></div></div>
+      </div>
+      <div class="sk" style="height:12px;width:100%"></div><div class="sk" style="height:12px;width:86%"></div><div class="sk" style="height:12px;width:64%"></div>
+      <div class="sk" style="height:150px;width:100%;margin-top:8px"></div>
+    </div>`;
+  }
+
+  async function openDetail(id) {
+    id = String(id);
+    const item = state.items.find((x) => String(x.id) === id) || state.compare.get(id);
+    const body = $('#detail-body');
+    body.innerHTML = detailSkeleton();
+    openModal('detail-modal');
+    try {
+      const detail = await loadDetail(id);
+      body.innerHTML = renderDetail(item, detail);
+    } catch (err) {
+      console.error(err);
+      body.innerHTML = `<div class="empty" style="border-style:solid"><div class="empty-icon">${icon('warn')}</div><h3>Detaylar yüklenemedi</h3><p>${esc(err.message)}</p><button type="button" class="btn-primary btn-sm" data-action="detail" data-id="${esc(id)}">Tekrar dene</button></div>`;
+    }
+  }
+
+  const DETAIL_GROUPS = [
+    ['Ekran', ['Display']],
+    ['Performans', ['Platform']],
+    ['Kamera', ['Main Camera', 'Selfie camera']],
+    ['Batarya', ['Battery']],
+    ['Bellek', ['Memory']],
+    ['Gövde & Tasarım', ['Body']],
+    ['Bağlantı', ['Comms']],
+    ['Ses', ['Sound']],
+    ['Özellikler', ['Features']],
+    ['Genel', ['Launch', 'Misc']],
+  ];
+
+  function specValue(v) {
+    return esc(String(v).replace(/\s*\|\s*/g, ' · '));
+  }
+
+  // GSMArena satır başlıklarının Türkçe karşılıkları
+  const SPEC_LABEL_TR = {
+    'Technology': 'Teknoloji', 'Speed': 'Hız', 'Announced': 'Duyuruldu', 'Status': 'Durum', 'Dimensions': 'Boyutlar',
+    'Weight': 'Ağırlık', 'Build': 'Yapı', 'SIM': 'SIM', 'Other': 'Diğer', 'Type': 'Tür', 'Size': 'Boyut',
+    'Resolution': 'Çözünürlük', 'Protection': 'Koruma', 'OS': 'İşletim sistemi', 'Chipset': 'Yonga seti',
+    'CPU': 'İşlemci (CPU)', 'GPU': 'Grafik (GPU)', 'Card slot': 'Kart yuvası', 'Internal': 'Dahili depolama',
+    'Features': 'Özellikler', 'Video': 'Video', 'Loudspeaker': 'Hoparlör', '3.5mm jack': '3.5 mm kulaklık girişi',
+    'WLAN': 'Wi-Fi', 'Bluetooth': 'Bluetooth', 'Positioning': 'Konumlandırma', 'GPS': 'GPS', 'NFC': 'NFC',
+    'Radio': 'FM radyo', 'USB': 'USB', 'Sensors': 'Sensörler', 'Charging': 'Şarj', 'Colors': 'Renkler',
+    'Models': 'Model kodları', 'Price': 'Çıkış fiyatı', 'Performance': 'Performans', 'Display': 'Ekran',
+    'Battery': 'Batarya', 'Triple': 'üçlü kamera', 'Quad': 'dörtlü kamera', 'Dual': 'çift kamera',
+    'Single': 'tek kamera', 'Penta': 'beşli kamera',
+  };
+  const trSpecLabel = (label) => SPEC_LABEL_TR[label] || label;
+
+  function renderDetail(item, detail) {
+    if (!detail) return '';
+    const f = detail.features || item?.features;
+    const p = detail.price || item?.price || {};
+    const highlights = item?.highlights || [];
+    const reasons = item?.reasons || [];
+    const cautions = item?.cautions || [];
+    const breakdown = item?.breakdown || [];
+    const brandLine = [detail.makerName || item?.makerName, detail.announced || item?.announced].filter(Boolean).join(' · ');
+    const akakceUrl = p.cheapest?.url || `https://www.akakce.com/arama/?q=${encodeURIComponent(detail.name)}`;
+    const gsmUrl = detail.url;
+
+    const pills = [];
+    if (f) {
+      if (f.has5g) pills.push('5G');
+      if (f.hasNfc) pills.push('NFC');
+      if (f.audio?.stereo) pills.push('Stereo hoparlör');
+      if (f.audio?.hasJack) pills.push('3.5 mm giriş');
+      if (f.memory?.expandable) pills.push('microSD');
+      if (f.water?.ip) pills.push(f.water.ip + (f.water.milStd ? ' + MIL-STD' : ''));
+    }
+
+    // Başlık
+    let html = `<div class="dm-head">
+      <div class="dm-media">${imgHtml(detail.image || item?.image, detail.name, { eager: true }) || `<div class="placeholder">${icon('display')}</div>`}</div>
+      <div class="dm-info">
+        <div class="dm-brand">${esc(brandLine)}</div>
+        <h3 class="dm-name" id="detail-title">${esc(detail.name)}</h3>
+        <div class="dm-price-row">
+          <span class="dm-price">${tl(p.bestPrice)}</span>
+          <span class="price-note"><span class="store-dot"></span>${esc([p.storageGB ? `${p.storageGB} GB` : null, p.offerCount ? `${p.offerCount} satıcı teklifi` : null, 'Akakçe en düşük fiyat'].filter(Boolean).join(' · '))}</span>
+        </div>
+        <div class="dm-actions">
+          <a class="btn-primary btn-sm" href="${esc(akakceUrl)}" target="_blank" rel="noopener">${icon('external')} Akakçe'de Fiyatları Gör</a>
+          ${gsmUrl ? `<a class="btn-ghost btn-sm" href="${esc(gsmUrl)}" target="_blank" rel="noopener">${icon('globe')} GSMArena'da İncele</a>` : ''}
+          ${compareBtn(detail.id || item?.id, 'ghost')}
+        </div>
+        ${pills.length ? `<div class="dm-pills">${pills.map((x) => `<span class="mini-chip">${esc(x)}</span>`).join('')}</div>` : ''}
+      </div>
+    </div>`;
+
+    // Neden bu? + puan kırılımı
+    if (reasons.length || breakdown.length) {
+      html += `<div class="dm-grid-2">
+        <div class="dm-section dm-why">
+          <h4>Neden bu telefon?</h4>
+          <ul>${reasons.map((r) => `<li><span class="ck">${icon('check')}</span><span>${esc(r)}</span></li>`).join('')}</ul>
+          ${cautions.length ? `<div class="cautions" style="margin-top:12px">${cautions.map((c) => `<span class="caution">${icon('warn')}${esc(c)}</span>`).join('')}</div>` : ''}
+        </div>
+        <div class="dm-section">
+          <h4>Puan kırılımı <span style="text-transform:none;letter-spacing:0;font-weight:600">(0–100 kalite ölçeği)</span></h4>
+          ${breakdown.map((b) => `<div class="bd-row">
+            <div class="bd-name">${esc(b.name)} <span class="w-pill">%${fmtWeight(b.weight)}</span>${b.label ? `<small>${esc(b.label)}</small>` : ''}</div>
+            <div class="bd-track"><i style="width:${Math.max(0, Math.min(100, b.norm))}%"></i></div>
+            <div class="bd-val">${b.norm}</div>
+          </div>`).join('')}
+        </div>
+      </div>`;
+    }
+
+    // Öne çıkan özellikler
+    if (highlights.length) {
+      html += `<div class="dm-section">
+        <h4>Öne çıkan özellikler</h4>
+        <div class="highlights" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr))">
+          ${highlights.map((h) => `<div class="hl"><div class="hl-top">${icon(h.icon)}<span>${esc(h.label)}</span></div><b>${esc(h.value)}</b></div>`).join('')}
+        </div>
+      </div>`;
+    }
+
+    // Fiyat teklifleri
+    const variants = p.variants || [];
+    if (variants.length) {
+      html += `<div class="dm-section">
+        <h4>Fiyat teklifleri <span style="text-transform:none;letter-spacing:0;font-weight:600">(Akakçe · ${p.fetchedAt ? fmtShortDate(p.fetchedAt) : 'canlı'})</span></h4>
+        ${variants.slice(0, 6).map((v) => `<a class="offer-row" href="${esc(v.url)}" target="_blank" rel="noopener">
+          <span class="o-name">${esc(v.name)}</span>
+          <span class="o-count">${v.offerCount ? `${v.offerCount} teklif` : ''}</span>
+          <span class="o-price">${tl(v.price)}</span>
+          ${icon('external')}
+        </a>`).join('')}
+      </div>`;
+    }
+
+    // GSMArena testleri
+    const tests = detail.specs?.tests || {};
+    const testTiles = [];
+    if (tests.performance) testTiles.push(['Performans (AnTuTu / GeekBench)', tests.performance]);
+    if (tests.display) testTiles.push(['Ekran parlaklığı (ölçülen)', tests.display]);
+    if (tests.loudspeaker) testTiles.push(['Hoparlör ses seviyesi', tests.loudspeaker]);
+    if (tests.battery) testTiles.push(['Batarya testi', tests.battery]);
+    if (detail.specs?.priceText) testTiles.push(['Avrupa / ABD çıkış fiyatı', detail.specs.priceText]);
+    if (testTiles.length) {
+      html += `<div class="dm-section">
+        <h4>GSMArena testleri</h4>
+        <div class="test-grid">${testTiles.map(([l, v]) => `<div class="test-tile"><small>${esc(l)}</small><b>${specValue(v)}</b></div>`).join('')}</div>
+      </div>`;
+    }
+
+    // Teknik özellikler
+    const sections = detail.specs?.sections || {};
+    const groupsHtml = [];
+    const pushGroup = (title, rows) => {
+      const visible = rows.filter(([label, value]) => value && !/^sar/i.test(label) && String(value).trim() !== '-');
+      if (!visible.length) return;
+      groupsHtml.push(`<div class="spec-group"><h5>${esc(title)}</h5><table class="spec-table">${visible
+        .map(([label, value]) => `<tr><td>${esc(label)}</td><td>${specValue(value)}</td></tr>`)
+        .join('')}</table></div>`);
+    };
+    // Bağlantı grubunu Network (yalnız Technology/Speed) + Comms birleşik göster
+    const netRows = sections.Network ? Object.entries(sections.Network).filter(([k]) => /Technology|Speed/i.test(k)).map(([k, v]) => [trSpecLabel(k), v]) : [];
+    const commsRows = sections.Comms ? Object.entries(sections.Comms).filter(([k]) => !/bands/i.test(k)).map(([k, v]) => [trSpecLabel(k), v]) : [];
+    pushGroup('Bağlantı', [...netRows, ...commsRows]);
+    for (const [title, secs] of DETAIL_GROUPS) {
+      if (title === 'Bağlantı') continue;
+      const rows = [];
+      for (const sec of secs) {
+        if (!sections[sec]) continue;
+        for (const [label, value] of Object.entries(sections[sec])) {
+          const isCam = sec === 'Main Camera' || sec === 'Selfie camera';
+          const lbl = isCam ? `${sec === 'Selfie camera' ? 'Ön' : 'Arka'} ${trSpecLabel(label)}` : trSpecLabel(label);
+          rows.push([lbl, value]);
+        }
+      }
+      pushGroup(title, rows);
+    }
+    if (groupsHtml.length) {
+      html += `<div class="dm-section">
+        <h4>Teknik özellikler <span style="text-transform:none;letter-spacing:0;font-weight:600">(GSMArena${detail.specs?.specsAt ? ' · ' + fmtShortDate(detail.specs.specsAt) : ''})</span></h4>
+        ${groupsHtml.join('')}
+      </div>`;
+    }
+
+    html += `<p style="margin:18px 0 0;color:var(--dim);font-size:.76rem;line-height:1.5">Kaynaklar: GSMArena (teknik özellikler) ve Akakçe (fiyatlar). Fiyatlar bilgilendirme amaçlıdır; satın alma işlemi satıcıda tamamlanır.</p>`;
+    return html;
+  }
+
+  /* ------------------------------ başlat ------------------------------ */
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();

@@ -1,0 +1,16 @@
+{
+  "name": "eniyitel",
+  "version": "1.0.0",
+  "description": "Bütçene, markana ve ihtiyaçlarına göre internetten canlı veriyle en iyi telefonu seçen web sitesi",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "seed": "node scripts/seed.js",
+    "test": "node test/smoke.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

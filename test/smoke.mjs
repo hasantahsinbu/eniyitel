@@ -1,0 +1,318 @@
+/**
+ * Ağ gerektirmeyen hızlı doğrulama testleri: `npm test`
+ * Eşleştirme kuralları, çipset puanları, batarya ayrıştırma ve puanlama mantığını sınar.
+ */
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import { matchOffers, parseVariant, priceQueries } from '../lib/akakce.js';
+import { parseAkakceSearch } from '../lib/akakce.js';
+import { chipsetScore, analyzeBattery, analyzeSoftware, analyzeCamera } from '../lib/features.js';
+import { scorePool, resolveWeights, PROFILES } from '../lib/scoring.js';
+
+// Tarayıcıdaki yüzde ağırlık modelini (public/weights.js) Node içinde yükle
+const wmSandbox = {};
+vm.runInNewContext(fs.readFileSync(new URL('../public/weights.js', import.meta.url), 'utf8'), wmSandbox);
+const WM = wmSandbox.WeightModel;
+const W_ORDER = ['camera', 'battery', 'performance', 'gaming', 'display', 'charging', 'updates', 'compact', 'value', 'storage', 'water', 'audio'];
+
+let passed = 0;
+function test(name, fn) {
+  try {
+    fn();
+    passed++;
+    console.log(`  ✓ ${name}`);
+  } catch (err) {
+    console.error(`  ✗ ${name}\n    ${err.message}`);
+    process.exitCode = 1;
+  }
+}
+
+const offer = (name, price = 30000) => ({
+  name, price, offerCount: 5, url: 'https://www.akakce.com/cep-telefonu/x.html', category: 'phone',
+});
+const best = (model, names, opts) => matchOffers(model, names.map((n) => offer(n)), opts)?.cheapest.name || null;
+
+console.log('\nAkakçe model eşleştirme');
+test('aynı modelin farklı depolama/renk varyantlarından en ucuzunu seçer', () => {
+  const m = matchOffers('Samsung Galaxy S26 Ultra', [
+    { ...offer('Samsung Galaxy S26 Ultra 256 GB 12 GB Siyah', 89999) },
+    { ...offer('Samsung Galaxy S26 Ultra 256 GB 12 GB', 87999) },
+    { ...offer('Samsung Galaxy S26 Ultra 512 GB 12 GB', 98999) },
+  ]);
+  assert.equal(m.bestPrice, 87999);
+  assert.equal(m.storageGB, 256);
+  assert.equal(m.ramGB, 12);
+});
+test('FE / Ultra / Plus gibi ekler yanlış eşleşmez', () => {
+  const names = ['Samsung Galaxy S24 FE 256 GB', 'Samsung Galaxy S24 256 GB', 'Samsung Galaxy S24 Ultra 256 GB', 'Samsung Galaxy S24 Plus 256 GB'];
+  assert.equal(best('Samsung Galaxy S24', names), 'Samsung Galaxy S24 256 GB');
+  assert.equal(best('Samsung Galaxy S24 FE', names), 'Samsung Galaxy S24 FE 256 GB');
+  assert.equal(best('Samsung Galaxy S24 Ultra', names), 'Samsung Galaxy S24 Ultra 256 GB');
+  assert.equal(best('Samsung Galaxy S24+', names), 'Samsung Galaxy S24 Plus 256 GB');
+});
+test('"Z Fold8" ↔ "Z Fold 8" boşluk farkı ve Max ek işlenir', () => {
+  const names = ['Samsung Galaxy Z Fold 8 256 GB 12 GB', 'Samsung Galaxy Z Fold 8 Ultra 256 GB 12 GB'];
+  assert.equal(best('Samsung Galaxy Z Fold8 Ultra 5G', names), 'Samsung Galaxy Z Fold 8 Ultra 256 GB 12 GB');
+  assert.equal(best('Samsung Galaxy Z Fold8 5G', names), 'Samsung Galaxy Z Fold 8 256 GB 12 GB');
+});
+test('4G/5G sürümleri karışmaz; kardeş model yoksa 5G eki zorunlu değildir', () => {
+  const names = ['Samsung Galaxy A07 128 GB', 'Samsung Galaxy A07 5G 128 GB'];
+  assert.equal(best('Samsung Galaxy A07 5G', names, { strictConn: true }), 'Samsung Galaxy A07 5G 128 GB');
+  assert.equal(best('Samsung Galaxy A07', names), 'Samsung Galaxy A07 128 GB');
+  // Kardeş model yoksa (A57 yalnızca 5G): 5G yazmayan teklif kabul edilir
+  assert.equal(best('Samsung Galaxy A57 5G', ['Samsung Galaxy A57 256 GB 8 GB'], { strictConn: false }), 'Samsung Galaxy A57 256 GB 8 GB');
+  assert.equal(best('Samsung Galaxy A57 5G', ['Samsung Galaxy A57 256 GB 8 GB'], { strictConn: true }), null);
+});
+test('"Spark Go 2" / "Reno 16 F" gibi farklı modeller ayırt edilir', () => {
+  assert.equal(best('Tecno Spark Go 5G', ['Tecno Spark Go 2 128 GB', 'Tecno Spark Go 5G 128 GB']), 'Tecno Spark Go 5G 128 GB');
+  assert.equal(best('Tecno Spark Go 5G', ['Tecno Spark Go 2 128 GB']), null);
+  assert.equal(best('Oppo Reno16 5G', ['Oppo Reno 16 F 128 GB']), null);
+  assert.equal(best('Oppo Reno16 5G', ['Oppo Reno 16 F 128 GB', 'Oppo Reno 16 256 GB']), 'Oppo Reno 16 256 GB');
+  assert.equal(best('Motorola Edge 70 5G', ['Motorola Edge 70 Fusion 256 GB']), null);
+  assert.equal(best('Motorola Edge 70 5G', ['Motorola Edge 70 Fusion 256 GB', 'Motorola Edge 70 256 GB Siyah']), 'Motorola Edge 70 256 GB Siyah');
+  // Kısa model adı, başka bir alt markanın uzun adının içinde yakalanmaz
+  assert.equal(best('Xiaomi 17 5G', ['Xiaomi Redmi 17 5G 256 GB 4 GB']), null);
+  assert.equal(best('Xiaomi 17 5G', ['Xiaomi Redmi 17 5G 256 GB 4 GB', 'Xiaomi 17 5G 256 GB 12 GB']), 'Xiaomi 17 5G 256 GB 12 GB');
+});
+test('Apple ve Poco için marka öneki olmadan arama üretilir', () => {
+  assert.deepEqual(priceQueries('Apple iPhone 18 Pro Max').slice(0, 2), ['iPhone 18 Pro Max', 'Apple iPhone 18 Pro Max']);
+  assert.equal(priceQueries('Xiaomi Poco F9 Pro 5G')[0], 'Poco F9 Pro');
+  assert.equal(priceQueries('Samsung Galaxy A57 5G')[0], 'Samsung Galaxy A57');
+});
+test('varyant ayrıştırma (GB/TB)', () => {
+  assert.deepEqual(parseVariant('Samsung Galaxy S26 Ultra 1 TB 16 GB'), { storageGB: 1024, ramGB: 16 });
+  assert.deepEqual(parseVariant('iPhone 18 Pro Max 256 GB'), { storageGB: 256, ramGB: null });
+});
+test('aksesuar ve telefon dışı sonuçlar elenir', () => {
+  const offers = [
+    { ...offer('Samsung Galaxy A57 Kılıf'), url: 'https://www.akakce.com/cep-telefonu/x.html' },
+    { ...offer('Samsung Galaxy A57 128 GB'), url: 'https://www.akakce.com/cep-telefonu/x.html' },
+  ];
+  assert.equal(matchOffers('Samsung Galaxy A57 5G', offers).cheapest.name, 'Samsung Galaxy A57 128 GB');
+  const acc = [{ ...offer('Samsung Galaxy A57 128 GB Ekran Koruyucu') }];
+  assert.equal(matchOffers('Samsung Galaxy A57 5G', acc), null);
+});
+
+console.log('\nÖzellik çıkarımı');
+test('çipset puanları mantıklı sıralanır', () => {
+  const scores = [
+    'Mediatek Helio G81 (12 nm)', 'Qualcomm Snapdragon 6s Gen 4 (4 nm)', 'Qualcomm Snapdragon 7s Gen 4 (4 nm)',
+    'Qualcomm SM8850-1-AD Snapdragon 8 Elite Gen 5 (3 nm)', 'Apple A20 Pro (2 nm)',
+  ].map((c) => chipsetScore(c).score);
+  for (let i = 1; i < scores.length; i++) assert.ok(scores[i] > scores[i - 1], `beklenen artış: ${scores.join(' < ')}`);
+  const multi = chipsetScore('Qualcomm SM8650-AC Snapdragon 8 Gen 3 (4 nm) - USA | Exynos 2400 (4 nm) - International');
+  assert.equal(multi.label.includes('Snapdragon 8 Gen 3'), true);
+});
+test('şarj gücü: ters kablosuz şarj kablolu güç sanılmaz, watt yoksa yüzde/süreden tahmin edilir', () => {
+  const ip = analyzeBattery({ batteryType: 'Li-Ion 5567 mAh', charging: 'Wired, PD3.2, AVS, 50% in 15 min | 25W wireless MagSafe/Qi2 | 4.5W reverse wired', testBattery: 'Active use score 19:20h' });
+  assert.ok(ip.wiredW >= 35 && ip.wiredW <= 50, `tahmini kablolu güç: ${ip.wiredW}`);
+  assert.equal(ip.wirelessW, 25);
+  assert.equal(ip.activeUseH, 19.33);
+  const rn = analyzeBattery({ batteryType: 'Si/C Li-Ion 8340 mAh - version 1 | Si/C Li-Ion 9000 mAh - version 2', charging: '67W wired, PD3.0, 50% in 34 min | 22.5W reverse wired' });
+  assert.equal(rn.capacityMah, 9000);
+  assert.equal(rn.wiredW, 67);
+});
+test('yazılım: "HIOS" iOS sanılmaz, güncelleme taahhüdü okunur', () => {
+  const hios = analyzeSoftware({ os: 'Android 16, HIOS 16' });
+  assert.equal(hios.isIOS, false);
+  assert.equal(hios.osName, 'Android');
+  const a57 = analyzeSoftware({ os: 'Android 16, upgradable to Android 17, up to 6 major OS updates' });
+  assert.equal(a57.updatesYears, 6);
+  const ios = analyzeSoftware({ os: 'iOS 27.3' });
+  assert.equal(ios.isIOS, true);
+  assert.equal(ios.updatesYears, 6);
+});
+test('kamera: OIS, telefoto ve video puana yansır', () => {
+  const high = analyzeCamera('200 MP, f/1.4, 23mm (wide), 1/1.3", OIS | 50 MP, f/2.4, 67mm (telephoto), 5x optical zoom, OIS | 50 MP, f/1.7 (ultrawide)', null, '8K@30fps, 4K60fps', '12 MP, f/2.2, PDAF', null);
+  const low = analyzeCamera('13 MP, f/2.2 (wide)', null, '1080p@30fps', '8 MP', null);
+  assert.ok(high.score > low.score + 60);
+  assert.equal(high.hasOis, true);
+  assert.equal(high.maxZoom, 5);
+  assert.equal(high.video.is8k, true);
+  assert.equal(low.hasTele, false);
+});
+
+console.log('\nPuanlama');
+const sample = (id, name, price, over) => ({
+  id, name, maker: 'x', makerName: 'X', image: null, url: '', announced: 'Oca 2026', price: { bestPrice: price, offerCount: 10, cheapest: { url: '' }, storageGB: 256, ramGB: 8 },
+  features: {
+    chipset: { score: 90, label: 'Flagship' }, camera: { score: 150, summary: '50 MP OIS + 50 MP 5x', videoLabel: '8K video', hasOis: true, hasTele: true, selfieMp: 12 },
+    display: { raw: 90, chip: '6.7" OLED 120Hz', refreshHz: 120, isOled: true, sizeIn: 6.7, peakNits: 2500 },
+    body: { weightG: 190, ip: 'IP68', milStd: false },
+    battery: { usageH: 18, capacityMah: 5000, wiredW: 65, hasWireless: true, chargingRaw: 75, wiredLabel: '65W', wirelessLabel: '15W kablosuz', hasReverse: false, measured: true, lifeLabel: '18 sa' },
+    software: { updatesYears: 7, summary: 'Android 17 · 7 yıl güncelleme' }, memory: { minStorage: 256, minRam: 8, summary: '256 GB', ramSummary: '8 GB', expandable: false },
+    audio: { raw: 35, summary: 'Stereo' }, compact: { raw: 30 }, water: { raw: 90, ip: 'IP68', milStd: false }, has5g: true,
+    ...over,
+  },
+});
+test('ağırlıklar temizlenir, boş ağırlık Dengeli profiline döner', () => {
+  assert.deepEqual(resolveWeights({ camera: 3, battery: -1, hack: 99 }), { camera: 3 });
+  assert.deepEqual(resolveWeights({}), PROFILES.find((p) => p.key === 'balanced').weights);
+});
+test('kamera öncelikli profilde kamerası güçlü ama pahalı model, ucuz dengeli modeli geçer', () => {
+  const cameraProfile = PROFILES.find((p) => p.key === 'camera').weights;
+  const flagship = sample('a', 'Flagship', 90000, {});
+  const cheap = sample('b', 'Ucuz', 30000, {
+    chipset: { score: 55, label: 'Mid' }, camera: { score: 85, summary: '50 MP OIS', videoLabel: '4K video', hasOis: true, hasTele: false, selfieMp: 13 },
+    display: { raw: 65, chip: '6.7" OLED 120Hz', refreshHz: 120, isOled: true, sizeIn: 6.7, peakNits: 1200 },
+    battery: { usageH: 15, capacityMah: 5500, wiredW: 45, hasWireless: false, chargingRaw: 45, wiredLabel: '45W', wirelessLabel: null, hasReverse: false, measured: true, lifeLabel: '15 sa' },
+    software: { updatesYears: 5, summary: 'Android 16 · 5 yıl güncelleme' },
+  });
+  const res = scorePool([flagship, cheap], cameraProfile, { budgetMax: 100000 });
+  assert.equal(res[0].name, 'Flagship');
+  assert.ok(res[0].match > res[1].match);
+  assert.ok(res[0].breakdown.every((b) => b.norm >= 0 && b.norm <= 100));
+});
+test('bütçe dostu profilde ucuz model öne geçer', () => {
+  const budgetProfile = PROFILES.find((p) => p.key === 'budget').weights;
+  const flagship = sample('a', 'Flagship', 90000, {});
+  const cheap = sample('b', 'Ucuz', 20000, { chipset: { score: 55, label: 'Mid' }, camera: { score: 85, summary: '50 MP', videoLabel: '4K', hasOis: true, hasTele: false, selfieMp: 13 } });
+  const res = scorePool([flagship, cheap], budgetProfile, {});
+  assert.equal(res[0].name, 'Ucuz');
+});
+
+console.log('\nYüzde ağırlık modeli (toplam daima %100)');
+const wstate = (weights, lastKey = null) => ({ weights: { ...weights }, track: { lastKey, runKey: null, runDonor: null }, manual: new Set() });
+const sum = (w) => Object.values(w).reduce((s, v) => s + v, 0);
+const adj = (s, key, target, opts) => WM.adjust(s.weights, s.track, W_ORDER, s.manual, key, target, opts);
+const en = (s, key, pct = 10) => WM.enable(s.weights, s.track, W_ORDER, s.manual, key, pct);
+const dis = (s, key) => WM.disable(s.weights, s.track, W_ORDER, s.manual, key);
+const valid = (s) => { assert.equal(sum(s.weights), 100, `toplam ${sum(s.weights)}`); assert.equal(WM.isValid(s.weights), true, `geçersiz: ${JSON.stringify(s.weights)}`); };
+
+test('tüm profillerin yüzdeleri tam sayı, en az %1 ve toplamı 100', () => {
+  for (const p of PROFILES) {
+    assert.equal(sum(p.weights), 100, `${p.name} toplamı ${sum(p.weights)}`);
+    assert.ok(Object.values(p.weights).every((w) => Number.isInteger(w) && w >= 1), p.name);
+  }
+});
+test('kaydırıcı/+/− ile artırınca fark önce en son değiştirilen öncelikten düşülür (%101 olmaz)', () => {
+  const s = wstate({ camera: 30, performance: 50, battery: 20 }, 'camera');
+  adj(s, 'performance', 51);
+  assert.deepEqual(s.weights, { camera: 29, performance: 51, battery: 20 });
+  valid(s);
+});
+test('aynı öncelik üzerinde ardışık artışlarda tercih edilen bağışçı korunur', () => {
+  const s = wstate({ camera: 30, performance: 50, battery: 20 }, 'camera');
+  adj(s, 'performance', 51); // kamera 29
+  adj(s, 'performance', 56); // yine kamera 24
+  assert.deepEqual(s.weights, { camera: 24, performance: 56, battery: 20 });
+  valid(s);
+});
+test('önce değiştirilen yoksa fark en yüksek paylı diğer öncelikten düşülür', () => {
+  const s = wstate({ camera: 30, performance: 50, battery: 20 });
+  adj(s, 'camera', 35);
+  assert.deepEqual(s.weights, { camera: 35, performance: 45, battery: 20 });
+  valid(s);
+});
+test('azaltınca fark tercih edilene (yoksa en yüksek paylıya) eklenir', () => {
+  const a = wstate({ camera: 30, performance: 50, battery: 20 }, 'battery');
+  adj(a, 'camera', 20);
+  assert.deepEqual(a.weights, { camera: 20, performance: 50, battery: 30 });
+  const b = wstate({ camera: 30, performance: 50, battery: 20 });
+  adj(b, 'battery', 10);
+  assert.deepEqual(b.weights, { camera: 30, performance: 60, battery: 10 });
+});
+test('hiçbir öncelik %100 sınırını aşamaz; diğerleri en az %1 kalır', () => {
+  const s = wstate({ camera: 30, performance: 50, battery: 20 }, 'camera');
+  adj(s, 'camera', 100); // en fazla 98 olabilir
+  assert.deepEqual(s.weights, { camera: 98, performance: 1, battery: 1 });
+  valid(s);
+});
+test('bütün öncelikleri makslamaya çalışmak bile toplamı 100 tutar (asla %101, %800 olmaz)', () => {
+  const s = wstate({ camera: 30, performance: 50, battery: 20 });
+  for (let round = 0; round < 4; round++) {
+    for (const key of Object.keys(s.weights)) {
+      adj(s, key, 100);
+      valid(s);
+    }
+  }
+  assert.equal(Object.values(s.weights).sort((a, b) => a - b).join(','), '1,1,98');
+  const big = wstate(PROFILES[0].weights);
+  for (let round = 0; round < 6; round++) for (const key of Object.keys(big.weights)) { adj(big, key, 100); valid(big); }
+  assert.equal(Object.values(big.weights).filter((w) => w === 1).length, 6);
+});
+test('yeni öncelik eklemek %10 alır; pay önce tercih edilenden, yoksa en yüksek paylıdan düşülür', () => {
+  const s = wstate({ camera: 30, performance: 50, battery: 20 }, 'camera');
+  en(s, 'display', 10);
+  assert.deepEqual(s.weights, { camera: 20, performance: 50, battery: 20, display: 10 });
+  valid(s);
+  const t = wstate({ camera: 30, performance: 50, battery: 20 });
+  en(t, 'display', 10);
+  assert.deepEqual(t.weights, { camera: 30, performance: 40, battery: 20, display: 10 });
+  valid(t);
+});
+test('öncelik kapatmak payını tercih edilene (yoksa en yüksek paylıya) aktarır', () => {
+  const s = wstate({ camera: 30, performance: 50, battery: 20 }, 'battery');
+  assert.equal(dis(s, 'performance'), true);
+  assert.deepEqual(s.weights, { camera: 30, battery: 70 });
+  valid(s);
+  const t = wstate({ camera: 30, performance: 50, battery: 20 });
+  assert.equal(dis(t, 'performance'), true);
+  assert.deepEqual(t.weights, { camera: 80, battery: 20 });
+  valid(t);
+});
+test('son kalan öncelik kapatılamaz; tek öncelik %100 kilitlidir', () => {
+  const s = wstate({ camera: 100 });
+  assert.equal(dis(s, 'camera'), false);
+  assert.equal(adj(s, 'camera', 40), false);
+  assert.deepEqual(s.weights, { camera: 100 });
+  const t = wstate({ camera: 30, performance: 70 });
+  assert.equal(dis(t, 'camera'), true);
+  assert.deepEqual(t.weights, { performance: 100 });
+  valid(t);
+});
+test('sayı kutusuna elle yazılan değerler sabit kalır: 30 / 50 / 20 sırayla yazılınca tam istenen çıkar', () => {
+  const s = wstate({ camera: 65, battery: 20, performance: 15 });
+  adj(s, 'camera', 30, { typed: true }); // kamera sabitlendi; açığa çıkan %35 sabit olmayan en yüksek paylıya (batarya) gider
+  valid(s);
+  assert.equal(s.weights.camera, 30);
+  adj(s, 'performance', 50, { typed: true }); // performans sabitlendi; +35 sabit olmayan bataryadan düşer, kamera korunur
+  valid(s);
+  adj(s, 'battery', 20, { typed: true });
+  valid(s);
+  assert.deepEqual(s.weights, { camera: 30, performance: 50, battery: 20 });
+  assert.deepEqual([...s.manual].sort(), ['battery', 'camera', 'performance']);
+});
+test('elle yazılan değer korunur; sonraki kaydırıcı artışı sabit olmayan önceliklerden karşılanır', () => {
+  const s = wstate({ camera: 65, battery: 20, performance: 15 });
+  adj(s, 'camera', 30, { typed: true }); // kamera 30 (sabit), batarya 55
+  adj(s, 'performance', 50, { typed: false }); // kaydırıcı: sabit olmayan en yüksek paylı batarya 55 → 20
+  assert.deepEqual(s.weights, { camera: 30, performance: 50, battery: 20 });
+  valid(s);
+});
+test('tüm değerler elle yazıldıysa +1 artış önce en son değiştirilen sabit öncelikten düşer', () => {
+  const s = wstate({ camera: 30, performance: 50, battery: 20 });
+  adj(s, 'camera', 30, { typed: true });
+  adj(s, 'performance', 50, { typed: true });
+  adj(s, 'battery', 20, { typed: true }); // son değiştirilen: battery
+  adj(s, 'performance', 51, { typed: false }); // kaydırıcı/artış: battery 20 → 19
+  assert.deepEqual(s.weights, { camera: 30, performance: 51, battery: 19 });
+  valid(s);
+});
+test('silme, ekleme, kaydırma, yazma karışık işlemlerde de toplam her adımda 100 kalır', () => {
+  const s = wstate({ ...PROFILES[0].weights });
+  const ops = [
+    () => adj(s, 'camera', 37, { typed: true }),
+    () => adj(s, 'battery', 1, { typed: false }),
+    () => en(s, 'gaming', 10),
+    () => adj(s, 'gaming', 100, { typed: false }),
+    () => dis(s, 'performance'),
+    () => en(s, 'water', 10),
+    () => adj(s, 'water', 1, { typed: false }),
+    () => adj(s, 'value', 40, { typed: true }),
+    () => adj(s, 'updates', 250, { typed: true }),
+    () => dis(s, 'camera'),
+    () => adj(s, 'battery', 0, { typed: true }), // 1'e çekilir
+  ];
+  for (const [i, op] of ops.entries()) {
+    op();
+    valid(s);
+  }
+});
+test('API ağırlıkları yüzde olarak kabul eder (0–100)', () => {
+  assert.deepEqual(resolveWeights({ camera: 30, performance: 50, battery: 20 }), { camera: 30, performance: 50, battery: 20 });
+  assert.equal(resolveWeights({ camera: 500 }).camera, 100);
+});
+
+console.log(`\n${passed} test geçti${process.exitCode ? ' — bazı testler başarısız!' : '.'}\n`);

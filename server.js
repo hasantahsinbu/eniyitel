@@ -1,0 +1,194 @@
+#!/usr/bin/env node
+import http from 'node:http';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import { PORT, HOST, PUBLIC_DIR, BRANDS, POPULAR_BRAND_COUNT } from './lib/config.js';
+import { PRIORITIES, PROFILES } from './lib/scoring.js';
+import { parseCriteria, recommend, getPhoneDetail } from './lib/pipeline.js';
+import * as store from './lib/store.js';
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8',
+  '.woff2': 'font/woff2',
+};
+
+const BUDGET_PRESETS = [
+  { key: 'any', label: 'Fark etmez', min: null, max: null },
+  { key: 'b1', label: "10.000 ₺'ye kadar", min: null, max: 10000 },
+  { key: 'b2', label: '10.000 – 20.000 ₺', min: 10000, max: 20000 },
+  { key: 'b3', label: '20.000 – 35.000 ₺', min: 20000, max: 35000 },
+  { key: 'b4', label: '35.000 – 55.000 ₺', min: 35000, max: 55000 },
+  { key: 'b5', label: '55.000 – 85.000 ₺', min: 55000, max: 85000 },
+  { key: 'b6', label: '85.000 ₺ üzeri', min: 85000, max: null },
+];
+
+function json(res, status, data) {
+  const body = JSON.stringify(data);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Content-Length': Buffer.byteLength(body),
+  });
+  res.end(body);
+}
+
+async function serveStatic(req, res, pathname) {
+  let rel = decodeURIComponent(pathname);
+  if (rel === '/' || rel === '') rel = '/index.html';
+  else if (rel === '/sonuclar' || rel === '/sonuclar/') rel = '/sonuclar.html'; // kısa yol
+  else if (rel === '/index' || rel === '/index/') rel = '/index.html';
+  const file = path.normalize(path.join(PUBLIC_DIR, rel));
+  if (!file.startsWith(PUBLIC_DIR + path.sep) && file !== PUBLIC_DIR) {
+    res.writeHead(403);
+    res.end('Forbidden');
+    return;
+  }
+  let stat;
+  try {
+    stat = await fsp.stat(file);
+    if (stat.isDirectory()) throw Object.assign(new Error('dir'), { code: 'ENOENT' });
+  } catch {
+    // SPA benzeri yönlendirme yok; bilinmeyen yollar 404
+    const body = '404 — Sayfa bulunamadı';
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end(body);
+    return;
+  }
+  const ext = path.extname(file).toLowerCase();
+  const headers = {
+    'Content-Type': MIME[ext] || 'application/octet-stream',
+    'Content-Length': stat.size,
+    'Cache-Control': ext === '.html' || ext === '.js' || ext === '.css' ? 'no-cache' : 'public, max-age=3600',
+  };
+  res.writeHead(200, headers);
+  if (req.method === 'HEAD') { res.end(); return; }
+  fs.createReadStream(file).pipe(res);
+}
+
+async function handleRecommend(req, res, url) {
+  const params = Object.fromEntries(url.searchParams.entries());
+  const criteria = parseCriteria(params);
+
+  res.writeHead(200, {
+    'Content-Type': 'application/x-ndjson; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    'X-Accel-Buffering': 'no',
+    'X-Content-Type-Options': 'nosniff',
+    Connection: 'keep-alive',
+  });
+  if (req.socket && typeof req.socket.setNoDelay === 'function') req.socket.setNoDelay(true);
+  if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+  let closed = false;
+  req.on('close', () => { closed = true; });
+  const emit = (event) => {
+    if (closed || res.writableEnded) return;
+    try {
+      res.write(JSON.stringify(event) + '\n');
+    } catch {
+      closed = true;
+    }
+  };
+
+  try {
+    const options = params.live != null && params.live !== '' ? { maxLive: Number(params.live) } : {};
+    await recommend(criteria, emit, options);
+  } catch (err) {
+    console.error('[recommend] hata:', err);
+    emit({ type: 'error', message: `Arama sırasında beklenmeyen bir hata oluştu: ${err.message}` });
+  } finally {
+    if (!res.writableEnded) res.end();
+  }
+}
+
+async function handleRequest(req, res) {
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const { pathname } = url;
+
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    json(res, 405, { error: 'Yalnızca GET destekleniyor' });
+    return;
+  }
+
+  if (pathname === '/api/meta') {
+    const stats = await store.getStats();
+    json(res, 200, {
+      app: 'En İyi Tel',
+      brands: BRANDS.map((b) => ({ slug: b.slug, name: b.name, core: !!b.core })),
+      popularBrandCount: POPULAR_BRAND_COUNT,
+      coreBrandCount: BRANDS.filter((b) => b.core).length,
+      priorities: PRIORITIES,
+      profiles: PROFILES,
+      budgetPresets: BUDGET_PRESETS,
+      stats,
+      sources: [
+        { key: 'gsmarena', name: 'GSMArena', role: 'Güncel model listeleri ve teknik özellikler', url: 'https://www.gsmarena.com/' },
+        { key: 'akakce', name: 'Akakçe', role: 'Canlı Türkiye fiyatları ve satıcı teklifleri', url: 'https://www.akakce.com/' },
+      ],
+    });
+    return;
+  }
+
+  if (pathname === '/api/recommend') {
+    await handleRecommend(req, res, url);
+    return;
+  }
+
+  if (pathname.startsWith('/api/phone/')) {
+    const id = pathname.slice('/api/phone/'.length).replace(/[^\d]/g, '');
+    if (!id) { json(res, 400, { error: 'Geçersiz telefon kimliği' }); return; }
+    try {
+      const detail = await getPhoneDetail(id);
+      if (!detail) { json(res, 404, { error: 'Telefon bulunamadı' }); return; }
+      json(res, 200, detail);
+    } catch (err) {
+      json(res, 500, { error: err.message });
+    }
+    return;
+  }
+
+  if (pathname === '/api/health') {
+    json(res, 200, { ok: true, time: Date.now() });
+    return;
+  }
+
+  if (pathname.startsWith('/api/')) {
+    json(res, 404, { error: 'Bilinmeyen API yolu' });
+    return;
+  }
+
+  await serveStatic(req, res, pathname);
+}
+
+const server = http.createServer((req, res) => {
+  handleRequest(req, res).catch((err) => {
+    console.error('[server] hata:', err);
+    if (!res.headersSent) json(res, 500, { error: 'Sunucu hatası' });
+    else if (!res.writableEnded) res.end();
+  });
+});
+
+server.listen(PORT, HOST, () => {
+  console.log('');
+  console.log('  En İyi Tel — telefon öneri sitesi');
+  console.log(`  Yerel:  http://localhost:${PORT}`);
+  for (const [name, addrs] of Object.entries(os.networkInterfaces())) {
+    for (const a of addrs || []) {
+      if (a.family === 'IPv4' && !a.internal) console.log(`  Ağ:     http://${a.address}:${PORT}  (${name})`);
+    }
+  }
+  console.log('');
+});
