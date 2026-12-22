@@ -918,6 +918,8 @@ body.has-compare { padding-bottom: 86px; }
 
 .scan-warnings { margin-top: 12px; color: var(--dim); font-size: 0.78rem; line-height: 1.5; }
 .scan-warnings b { color: var(--amber); font-weight: 700; }
+.scan-retry { display: flex; justify-content: center; margin-top: 14px; }
+.scan-retry .btn-primary .ic { width: 16px; height: 16px; }
 
 /* --------------------------------------------------------------------------
    Sonuçlar

@@ -98,6 +98,8 @@
     resultsReady: false,
     listLimit: 24,
     searchSeq: 0,
+    scanRetryCount: 0,
+    scanRetryTimer: null,
     scan: { stage: 'idle', done: 0, total: 0, candidates: 0, found: 0, warnings: [], hitIds: new Set() },
     aiStatus: null,
     aiParseBusy: false,
@@ -826,6 +828,10 @@
       syncCompareButtons();
       updateCompareBar();
     });
+    $('#scan-retry-btn')?.addEventListener('click', () => {
+      if (state.scanning) return;
+      startSearch(state.lastCriteria || parseCriteriaFromUrl());
+    });
   }
 
   /* ------------------------------ meta / istatistik ------------------------------ */
@@ -1125,6 +1131,10 @@
   }
 
   /* ------------------------------ arama akışı (sonuç sayfası) ------------------------------ */
+  // Tarama başarısız olursa kısa aralıklarla otomatik yeniden dene (toplam 1 + 3 deneme)
+  const MAX_SCAN_RETRIES = 3;
+  const SCAN_RETRY_DELAYS = [800, 1800, 3200];
+
   function resetScanUI() {
     state.scan = { stage: 'idle', done: 0, total: 0, candidates: 0, found: 0, warnings: [], hitIds: new Set() };
     $('.scan-card').classList.remove('complete');
@@ -1140,11 +1150,19 @@
     $('#scan-ticker').innerHTML = '';
     $('#scan-warnings').classList.add('hidden');
     $('#scan-warnings').innerHTML = '';
+    $('#scan-retry')?.classList.add('hidden');
   }
 
   /** Sonuç sayfası açılır açılmaz URL'deki kriterlerle canlı taramayı başlatır. */
-  async function startSearch(criteria) {
+  async function startSearch(criteria, { retry = false } = {}) {
     if (state.scanning) return;
+    if (!retry) {
+      if (state.scanRetryTimer) {
+        clearTimeout(state.scanRetryTimer);
+        state.scanRetryTimer = null;
+      }
+      state.scanRetryCount = 0;
+    }
     const c = criteria || state.lastCriteria || parseCriteriaFromUrl();
     state.lastCriteria = c;
     state.weights = { ...c.weights };
@@ -1211,7 +1229,7 @@
       if (err.name === 'AbortError') return;
       console.error(err);
       state.scanning = false;
-      failScan('Sunucuya ulaşılamadı ya da bağlantı koptu. Kriterleri değiştirip tekrar deneyebilirsin.');
+      failScanWithRetry('Sunucuya ulaşılamadı ya da bağlantı koptu.');
     }
   }
 
@@ -1223,18 +1241,43 @@
       renderResults();
       scrollToEl($('#results'));
     } else {
-      failScan('Bağlantı beklenmedik şekilde sona erdi. Lütfen tekrar dene.');
+      failScanWithRetry('Bağlantı beklenmedik şekilde sona erdi.');
     }
   }
 
-  function failScan(message) {
+  function failScan(message, { showRetry = false } = {}) {
     $('#scan-title').textContent = 'Tarama tamamlanamadı';
     $('#scan-message').textContent = message;
     $$('#scan-steps li').forEach((li) => li.classList.remove('active'));
     $('#scan-bar').classList.remove('indeterminate');
     $('#scan-bar').style.width = '0%';
     $('#scan-counter').textContent = '';
+    const retryBox = $('#scan-retry');
+    if (retryBox) retryBox.classList.toggle('hidden', !showRetry);
     toast(message);
+  }
+
+  /** Başarısız taramayı kısa bir gecikmeyle otomatik yeniden başlatır; denemeler bitince elle tekrar düğmesi gösterir. */
+  function failScanWithRetry(message) {
+    if (state.scanRetryCount >= MAX_SCAN_RETRIES) {
+      failScan(`${message} Otomatik yeniden denemeler tükendi; aşağıdaki “Yeniden Tara” düğmesine basabilirsin.`, { showRetry: true });
+      return;
+    }
+    const delay = SCAN_RETRY_DELAYS[state.scanRetryCount] ?? 3200;
+    state.scanRetryCount++;
+    const attempt = state.scanRetryCount;
+    const totalAttempts = MAX_SCAN_RETRIES + 1;
+    const seq = state.searchSeq;
+    // Açık kalan eski akış varsa kapat; yeni deneme temiz başlasın
+    try { state.controller?.abort(); } catch { /* yoksay */ }
+    const seconds = Math.max(1, Math.round(delay / 1000));
+    failScan(`${message} ${seconds} saniye içinde otomatik olarak yeniden taranıyor… (deneme ${attempt + 1}/${totalAttempts})`);
+    clearTimeout(state.scanRetryTimer);
+    state.scanRetryTimer = setTimeout(() => {
+      state.scanRetryTimer = null;
+      if (seq !== state.searchSeq) return; // bu arada başka arama başladıysa karışma
+      startSearch(state.lastCriteria, { retry: true });
+    }, delay);
   }
 
   function handleEvent(evt) {
@@ -1366,7 +1409,7 @@
 
   function onServerError(evt) {
     state.scanning = false;
-    failScan(evt.message || 'Sunucu tarafında bir hata oluştu.');
+    failScanWithRetry(evt.message || 'Sunucu tarafında bir hata oluştu.');
   }
 
   /* ------------------------------ sonuçlar ------------------------------ */

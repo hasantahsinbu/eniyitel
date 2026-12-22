@@ -416,6 +416,15 @@ test('Eşitle düğmesi hem ana sayfada hem katlanabilir sayfasında var', () =>
     assert.ok(html.includes('id="priorities-reset"'), `${name}: Profile sıfırla düğmesi yok`);
   }
 });
+test('tarama başarısız olunca otomatik yeniden denenir ve elle Yeniden Tara düğmesi var', () => {
+  const html = htmlFiles.find((f) => f.name === 'sonuclar.html').html;
+  assert.ok(html.includes('id="scan-retry-btn"'), 'Yeniden Tara düğmesi yok');
+  assert.ok(html.includes('id="scan-retry"'), 'Yeniden Tara kapsayıcısı yok');
+  const app = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.ok(app.includes('MAX_SCAN_RETRIES'), 'Otomatik yeniden deneme sabiti yok');
+  assert.ok(app.includes('failScanWithRetry'), 'Yeniden deneme fonksiyonu yok');
+  assert.ok(app.includes('startSearch(state.lastCriteria, { retry: true })'), 'Otomatik yeniden başlatma çağrısı yok');
+});
 test('efsane verisi bütünlüklü: benzersiz kimlik, geçerli kategori/sonuç, zorunlu alanlar', () => {
   assert.ok(ED && Array.isArray(ED.MYTHS), 'EfsanelerData yüklenemedi');
   assert.ok(ED.MYTHS.length >= 40, `beklenen en az 40 efsane, bulunan ${ED.MYTHS.length}`);
