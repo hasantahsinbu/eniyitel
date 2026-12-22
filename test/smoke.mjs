@@ -10,7 +10,10 @@ import { parseAkakceSearch } from '../lib/akakce.js';
 import { chipsetScore, analyzeBattery, analyzeSoftware, analyzeCamera } from '../lib/features.js';
 import { scorePool, resolveWeights, PROFILES } from '../lib/scoring.js';
 import { isFoldableName, foldableType } from '../lib/foldables.js';
+import { parseListingMarkdown, parseProductMarkdown, classifyListingKind } from '../lib/gsmarena.js';
 import { parseCriteria } from '../lib/pipeline.js';
+import { listModels } from '../lib/models.js';
+import { POLLS, POLL_CATEGORIES, applyVote, buildPollPayload } from '../lib/polls.js';
 import { BRANDS } from '../lib/config.js';
 
 // Tarayıcıdaki yüzde ağırlık modelini (public/weights.js) Node içinde yükle
@@ -322,7 +325,7 @@ console.log('\nEfsaneler & menü');
 const mythSandbox = { window: {} };
 vm.runInNewContext(fs.readFileSync(new URL('../public/efsaneler.js', import.meta.url), 'utf8'), mythSandbox);
 const ED = mythSandbox.window.EfsanelerData;
-const htmlFiles = ['index.html', 'sonuclar.html', 'efsaneler.html', 'katlanabilir.html', 'markalar.html', 'sozluk.html'].map((name) => ({
+const htmlFiles = ['index.html', 'sonuclar.html', 'efsaneler.html', 'katlanabilir.html', 'markalar.html', 'sozluk.html', 'modeller.html'].map((name) => ({
   name,
   html: fs.readFileSync(new URL('../public/' + name, import.meta.url), 'utf8'),
 }));
@@ -484,12 +487,157 @@ test('özellik rehberi bütünlüklü: terimler, kategoriler ve arama çalışı
   assert.ok(html.includes('id="term-grid"') && html.includes('src="/sozluk.js"'));
 });
 
+console.log('\nTelefon modelleri (2020+) & anketler');
+const catalogModels = await listModels({ since: 2020, force: true });
+const allModels2010 = await listModels({ since: 2010 });
+test('model kataloğu 2020 sonrası modelleri yeni tarihten eskiye listeler', () => {
+  const models = catalogModels;
+  assert.ok(models.length >= 500, `beklenen çok sayıda model, bulunan ${models.length}`);
+  assert.ok(models.every((m) => m.announcedYear >= 2020), '2020 öncesi model sızdı');
+  assert.ok(models.every((m) => m.id && m.name && m.maker && m.makerName), 'model alanları eksik');
+  assert.ok(models.some((m) => m.foldable && m.foldableType), 'katlanabilir modeller işaretlenmemiş');
+  assert.ok(models.some((m) => m.price > 1000), 'fiyatlı model yok');
+  for (let i = 1; i < Math.min(models.length, 200); i++) {
+    assert.ok((models[i - 1].announcedTs || 0) >= (models[i].announcedTs || 0), 'sıralama yeni→eski değil');
+  }
+  const ids = new Set(models.map((m) => m.id));
+  assert.equal(ids.size, models.length, 'model kimlikleri benzersiz değil');
+  const html = htmlFiles.find((f) => f.name === 'modeller.html').html;
+  assert.ok(html.includes('id="model-grid"') && html.includes('id="poll-grid"') && html.includes('src="/modeller.js"'));
+});
+
+test('canlı GSMArena verisi: okuyucu listesi ayrıştırılır, ad değişikliği alias olarak korunur', () => {
+  const md = [
+    '* [![Image 1](https://fdn2.gsmarena.com/vv/bigpic/samsung-galaxy-z-fold8.jpg)**Galaxy Z Fold8**](https://m.gsmarena.com/samsung_galaxy_z_fold_wide_5g-14673.php)',
+    '* [![Image 2](https://fdn2.gsmarena.com/vv/bigpic/samsung-galaxy-s26-ultra.jpg)**Galaxy S26 Ultra**](https://m.gsmarena.com/samsung_galaxy_s26_ultra-14500.php)',
+  ].join('\n');
+  const cards = parseListingMarkdown(md, 'samsung', 'Samsung');
+  assert.equal(cards.length, 2);
+  assert.equal(cards[0].id, '14673');
+  assert.equal(cards[0].name, 'Samsung Galaxy Z Fold8');
+  assert.equal(cards[0].url, 'https://www.gsmarena.com/samsung_galaxy_z_fold_wide_5g-14673.php');
+  assert.equal(cards[0].kind, 'phone');
+  assert.equal(cards[1].name, 'Samsung Galaxy S26 Ultra');
+  assert.equal(classifyListingKind('tecno_megapad', 'Megapad'), 'tablet');
+  assert.equal(classifyListingKind('infinix_xpad_20', 'Xpad 20'), 'tablet');
+  assert.equal(classifyListingKind('samsung_galaxy_z_fold_wide_5g', 'Galaxy Z Fold8'), 'phone');
+  const tabletMd = 'Title: HTC A101 - Full tablet specifications\n\n| Launch |\n| --- |\n| Announced | 2022, July 5 |\n';
+  const tabletSpecs = parseProductMarkdown(tabletMd);
+  assert.equal(tabletSpecs.name, 'HTC A101', 'ürün başlığındaki tablet eki temizlenmeli');
+  assert.equal(tabletSpecs.kind, 'tablet');
+  assert.equal(tabletSpecs.announced, '2022, July 5');
+  const modellerSrc = fs.readFileSync(new URL('../public/modeller.js', import.meta.url), 'utf8');
+  assert.ok(modellerSrc.includes('/api/models?refresh=1') && modellerSrc.includes('m.aliases'), 'canlı yenileme / alias araması istemcide yok');
+  const modelsSrc = fs.readFileSync(new URL('../lib/models.js', import.meta.url), 'utf8');
+  assert.ok(modelsSrc.includes('startLiveRefresh') && modelsSrc.includes('getLiveStatus'), 'canlı yenileme sunucuda yok');
+  const html = htmlFiles.find((f) => f.name === 'modeller.html').html;
+  assert.ok(html.includes('id="model-live-status"') && html.includes('id="model-live-refresh"'), 'canlı durum göstergesi yok');
+  const detailSrc = fs.readFileSync(new URL('../lib/pipeline.js', import.meta.url), 'utf8');
+  assert.ok(detailSrc.includes('DETAIL_SPECS_MAX_AGE') && detailSrc.includes('ensureSpecs'), 'detay sayfası özellikleri canlı çekmiyor');
+});
+
+test('2010\'dan beri modeller: ikonik 2010–2015 modelleri ve tüm katalog yalnızca arama anketinde', () => {
+  assert.ok(allModels2010.length > catalogModels.length, '2010+ katalog 2020+ katalogdan büyük olmalı');
+  assert.ok(allModels2010.some((m) => m.announcedYear === 2010), '2010 modelleri yok');
+  assert.ok(allModels2010.some((m) => /iPhone 4\b/i.test(m.name)), 'iPhone 4 yok');
+  assert.ok(allModels2010.some((m) => /Galaxy S III|Galaxy S3/i.test(m.name)), 'Galaxy S III yok');
+  assert.ok(allModels2010.some((m) => /Nokia N8/i.test(m.name)), 'Nokia N8 yok');
+  assert.ok(allModels2010.some((m) => /OnePlus One/i.test(m.name)), 'OnePlus One yok');
+  assert.ok(catalogModels.every((m) => m.announcedYear >= 2020), 'normal katalog 2020 öncesini içermemeli');
+  const special = POLLS.find((p) => p.id === 'en-efsane-telefon');
+  assert.ok(special && special.search === true, 'En efsane telefon arama anketi yok');
+  assert.equal(special.searchSince, 2010);
+  assert.equal(special.featured, true, 'efsane anketi öne çıkan/tam genişlik olmalı');
+  assert.equal(special.options.length, 0, 'arama anketi sabit seçenek taşımamalı');
+  assert.ok(special.question.includes('efsane'));
+});
+
+test('telefon seçilen tüm anketlerde arama sistemi var; tercih/düellolar sabit seçenekli', () => {
+  const searchIds = POLLS.filter((p) => p.search).map((p) => p.id);
+  assert.ok(searchIds.length >= 13, `beklenen en az 13 aramalı anket, bulunan ${searchIds.length}`);
+  const mustSearch = [
+    'en-efsane-telefon', 'en-iyi-genel-2026', 'en-iyi-kamera', 'en-iyi-video', 'en-iyi-pil',
+    'en-iyi-oyun', 'en-iyi-katlanabilir', 'en-iyi-fp', 'en-iyi-kompakt', 'en-iyi-tasarim',
+    'en-iyi-yazilim', 'en-iyi-ekran', 'en-iyi-sarj',
+  ];
+  for (const id of mustSearch) {
+    const p = POLLS.find((x) => x.id === id);
+    assert.ok(p && p.search === true, `${id}: arama modu açık değil`);
+  }
+  const fold = POLLS.find((p) => p.id === 'en-iyi-katlanabilir');
+  assert.equal(fold.searchFilter, 'foldable');
+  const fixed = ['en-iyi-marka', 'iphone-vs-android', 'android-arayuz', 'duello-fold-flip', 'duello-batarya-govde'];
+  for (const id of fixed) {
+    const p = POLLS.find((x) => x.id === id);
+    assert.ok(p && !p.search && p.options.length >= 2, `${id}: sabit seçenekli kalmalı`);
+  }
+});
+
+test('anket verisi bütünlüklü: benzersiz kimlik, kategori ve en az 2 seçenek', () => {
+  assert.ok(POLLS.length >= 15, `beklenen en az 15 anket, bulunan ${POLLS.length}`);
+  const ids = new Set();
+  const cats = new Set(POLL_CATEGORIES.map((c) => c.key));
+  for (const p of POLLS) {
+    assert.ok(p.id && !ids.has(p.id), `anket kimliği benzersiz değil: ${p.id}`);
+    ids.add(p.id);
+    assert.ok(cats.has(p.category), `geçersiz anket kategorisi: ${p.id} → ${p.category}`);
+    assert.ok(p.question && p.question.length > 8, `${p.id}: soru eksik`);
+    assert.ok(Array.isArray(p.options), `${p.id}: seçenek dizisi yok`);
+    if (p.search) {
+      assert.ok(p.searchSince >= 2010, `${p.id}: arama anketi geçerli bir başlangıç yılı taşımalı`);
+      if (p.searchFilter) assert.ok(['foldable'].includes(p.searchFilter), `${p.id}: bilinmeyen arama filtresi`);
+      continue;
+    }
+    assert.ok(p.options.length >= 2, `${p.id}: seçenekler yetersiz`);
+    const optIds = new Set();
+    for (const o of p.options) {
+      assert.ok(o.id && !optIds.has(o.id), `${p.id}: seçenek kimliği tekrar ediyor: ${o.id}`);
+      optIds.add(o.id);
+      assert.ok(o.label && o.label.length > 1, `${p.id}: seçenek etiketi eksik`);
+    }
+  }
+});
+
+test('anket oyu eklenir, değiştirilir ve geçersiz istek reddedilir', () => {
+  const pollId = POLLS.find((p) => !p.search).id;
+  const [a, b] = POLLS.find((p) => p.id === pollId).options;
+  let r = applyVote({}, pollId, a.id);
+  assert.equal(r.ok, true);
+  assert.equal(r.counts[pollId][a.id], 1);
+  const second = applyVote(r.counts, pollId, b.id, a.id);
+  assert.equal(second.ok, true);
+  assert.equal(second.counts[pollId][a.id], 0);
+  assert.equal(second.counts[pollId][b.id], 1);
+  const payload = buildPollPayload(second.counts);
+  assert.equal(payload.polls.find((p) => p.id === pollId).totalVotes, 1);
+  assert.equal(applyVote({}, 'olmayan-anket', 'x').ok, false);
+  assert.equal(applyVote({}, pollId, 'olmayan-secenek').ok, false);
+});
+
+test('efsane telefon arama anketi model seçeneğiyle oy alır ve etiket çözülür', () => {
+  const pollId = 'en-efsane-telefon';
+  assert.equal(applyVote({}, pollId, 'legacy-iphone-4').ok, false, 'model: öneki olmayan seçenek reddedilmeli');
+  const first = applyVote({}, pollId, 'model:legacy-iphone-4');
+  assert.equal(first.ok, true);
+  assert.equal(first.counts[pollId]['model:legacy-iphone-4'], 1);
+  const second = applyVote(first.counts, pollId, 'model:legacy-oneplus-one', 'model:legacy-iphone-4');
+  assert.equal(second.ok, true);
+  assert.equal(second.counts[pollId]['model:legacy-iphone-4'], 0);
+  assert.equal(second.counts[pollId]['model:legacy-oneplus-one'], 1);
+  const labels = { 'model:legacy-oneplus-one': 'OnePlus One' };
+  const payload = buildPollPayload(second.counts, null, labels);
+  const poll = payload.polls.find((p) => p.id === pollId);
+  assert.equal(poll.totalVotes, 1);
+  assert.deepEqual(poll.options.map((o) => [o.id, o.label, o.votes]), [['model:legacy-oneplus-one', 'OnePlus One', 1]]);
+});
+
 test('tüm sayfalarda ortak menü, yeni sekmeler ve mobil menü düğmesi var', () => {
   for (const { name, html } of htmlFiles) {
     assert.ok(html.includes('id="site-nav"'), `${name}: site-nav yok`);
     assert.ok(html.includes('id="nav-toggle"'), `${name}: nav-toggle yok`);
     assert.ok(html.includes('Bütçeye Göre Telefon'), `${name}: bütçe sekmesi yok`);
     assert.ok(html.includes('katlanabilir.html'), `${name}: Katlanabilir bağlantısı yok`);
+    assert.ok(html.includes('modeller.html'), `${name}: Modeller & Anketler bağlantısı yok`);
     assert.ok(html.includes('efsaneler.html'), `${name}: Efsaneler bağlantısı yok`);
     assert.ok(html.includes('markalar.html'), `${name}: Marka Hikayeleri bağlantısı yok`);
     assert.ok(html.includes('sozluk.html'), `${name}: Özellik Rehberi bağlantısı yok`);
@@ -499,9 +647,10 @@ test('tüm sayfalarda ortak menü, yeni sekmeler ve mobil menü düğmesi var', 
   const mythsHtml = htmlFiles.find((f) => f.name === 'efsaneler.html').html;
   assert.ok(mythsHtml.includes('id="myth-grid"') && mythsHtml.includes('src="/efsaneler.js"'));
   const serverSrc = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
-  for (const route of ['/efsaneler.html', '/katlanabilir.html', '/markalar.html', '/sozluk.html']) {
+  for (const route of ['/efsaneler.html', '/katlanabilir.html', '/markalar.html', '/sozluk.html', '/modeller.html']) {
     assert.ok(serverSrc.includes(`rel = '${route}'`), `${route} kısa yolu yok`);
   }
+  assert.ok(serverSrc.includes("pathname === '/api/models'") && serverSrc.includes("pathname === '/api/polls'") && serverSrc.includes('castVote'));
 });
 
 test('sayfalardaki ikon referansları tanımlı sembollere işaret ediyor', () => {

@@ -42,7 +42,7 @@
     });
 
     window.addEventListener('resize', () => {
-      if (window.innerWidth > 1120 && isOpen()) setOpen(false);
+      if (window.innerWidth > 1180 && isOpen()) setOpen(false);
     });
   }
 

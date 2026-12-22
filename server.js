@@ -7,6 +7,8 @@ import os from 'node:os';
 import { PORT, HOST, PUBLIC_DIR, BRANDS, POPULAR_BRAND_COUNT } from './lib/config.js';
 import { PRIORITIES, PROFILES } from './lib/scoring.js';
 import { parseCriteria, recommend, getPhoneDetail } from './lib/pipeline.js';
+import { listModels, startLiveRefresh, getLiveStatus } from './lib/models.js';
+import { getPollResults, castVote } from './lib/polls.js';
 import * as store from './lib/store.js';
 
 const MIME = {
@@ -54,6 +56,8 @@ async function serveStatic(req, res, pathname) {
   else if (rel === '/markalar' || rel === '/markalar/') rel = '/markalar.html'; // kısa yol
   else if (rel === '/sozluk' || rel === '/sozluk/') rel = '/sozluk.html'; // kısa yol
   else if (rel === '/ozellik-rehberi' || rel === '/ozellik-rehberi/') rel = '/sozluk.html'; // kısa yol
+  else if (rel === '/modeller' || rel === '/modeller/') rel = '/modeller.html'; // kısa yol
+  else if (rel === '/anketler' || rel === '/anketler/') rel = '/modeller.html'; // kısa yol
   else if (rel === '/index' || rel === '/index/') rel = '/index.html';
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR + path.sep) && file !== PUBLIC_DIR) {
@@ -119,9 +123,57 @@ async function handleRecommend(req, res, url) {
   }
 }
 
+function readJsonBody(req, limit = 16 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(Object.assign(new Error('too_large'), { status: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (!chunks.length) { resolve({}); return; }
+      try {
+        const data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        resolve(data && typeof data === 'object' ? data : {});
+      } catch {
+        reject(Object.assign(new Error('invalid_json'), { status: 400 }));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
 async function handleRequest(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const { pathname } = url;
+
+  // Anket oyu gönderme (POST) dışında yalnızca GET/HEAD desteklenir
+  const voteMatch = /^\/api\/polls\/([a-z0-9-]+)\/vote$/.exec(pathname);
+  if (req.method === 'POST' && voteMatch) {
+    try {
+      const body = await readJsonBody(req);
+      const optionId = String(body.optionId || '');
+      const previousOptionId = body.previousOptionId ? String(body.previousOptionId) : null;
+      if (!optionId) { json(res, 400, { error: 'optionId gerekli' }); return; }
+      const result = await castVote(voteMatch[1], optionId, previousOptionId);
+      if (!result.ok) {
+        json(res, result.error === 'not_found' ? 404 : 400, {
+          error: result.error === 'not_found' ? 'Anket bulunamadı' : 'Geçersiz seçenek',
+        });
+        return;
+      }
+      json(res, 200, result);
+    } catch (err) {
+      json(res, err.status || 400, { error: err.status === 413 ? 'İstek çok büyük' : 'Geçersiz JSON' });
+    }
+    return;
+  }
 
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     json(res, 405, { error: 'Yalnızca GET destekleniyor' });
@@ -149,6 +201,31 @@ async function handleRequest(req, res) {
 
   if (pathname === '/api/recommend') {
     await handleRecommend(req, res, url);
+    return;
+  }
+
+  if (pathname === '/api/models') {
+    try {
+      const rawSince = url.searchParams.get('since');
+      const parsedSince = Number(rawSince);
+      const since = rawSince != null && Number.isFinite(parsedSince) ? Math.max(2010, parsedSince) : 2020;
+      const refresh = url.searchParams.get('refresh') === '1';
+      const brandSlug = String(url.searchParams.get('brand') || '').replace(/[^a-z0-9-]/g, '');
+      startLiveRefresh({ force: refresh, slugs: brandSlug ? [brandSlug] : null });
+      const models = await listModels({ since });
+      json(res, 200, { since, count: models.length, models, live: getLiveStatus() });
+    } catch (err) {
+      json(res, 500, { error: err.message });
+    }
+    return;
+  }
+
+  if (pathname === '/api/polls') {
+    try {
+      json(res, 200, await getPollResults());
+    } catch (err) {
+      json(res, 500, { error: err.message });
+    }
     return;
   }
 
@@ -196,4 +273,8 @@ server.listen(PORT, HOST, () => {
     }
   }
   console.log('');
+  // Katalog marka listelerini açılışta ve periyodik olarak internetten canlı tazele (arka planda, nazik aralıklarla)
+  startLiveRefresh();
+  const liveTimer = setInterval(() => startLiveRefresh(), 10 * 60 * 1000);
+  if (typeof liveTimer.unref === 'function') liveTimer.unref();
 });

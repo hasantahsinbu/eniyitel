@@ -19,6 +19,8 @@ Katalog önbelleği (`data/` klasörü) depoya dâhil olarak gelir; bu sayede ç
 - fiyatı 12 saatten eski modellerin fiyatı Akakçe'den canlı kontrol edilir,
 - yeni çıkan modeller ve eksik kayıtlar canlı taranır.
 
+**Modeller sayfası canlı veri:** `/modeller` açıldığında ve sunucu çalışırken 10 dakikada bir, marka listeleri arka planda internetten (GSMArena doğrudan ya da `r.jina.ai` okuyucu yedeğiyle) tazelenir; yeni modeller ve yeniden adlandırılan modeller (ör. `Fold Wide` → `Galaxy Z Fold8`) eski adlarıyla da aranabilir. Sayfadaki **“Canlı yenile”** düğmesi beklemeden tazeler; durum göstergesi güncelleme sırasında “Canlı GSMArena verileri güncelleniyor…” yazar. Model detayı açıldığında eksik veya 3 günden eski teknik özellikler de internetten canlı çekilir.
+
 ### Katalog önbelleğini kendin doldurmak / tazelemek
 
 ```bash
@@ -44,7 +46,8 @@ Betik kesintiden sonra kaldığı yerden devam eder; taze kayıtları atlar.
 - **Sonuçlar**: En iyi eşleşme kartı (uyum puanı, "neden bu telefon?", dikkat edilecekler, öne çıkan özellikler), 2. ve 3. sıradaki alternatifler, sıralanabilir tam liste. Boş sonuçta bütçeyi %25 genişletme veya marka seçimini temizleyip yeniden arama.
 - **Detay görünümü**: Puan kırılımı, Akakçe fiyat teklifleri, GSMArena laboratuvar testleri ve Türkçe başlıklı tam teknik özellik tablosu.
 - **Karşılaştırma**: 3 telefona kadar seçip yan yana karşılaştırma; ilk üçü tek tıkla kıyaslama.
-- **Ortak menü**: Masaüstünde sekmeler, mobilde açılır menü; **Bütçeye Göre Telefon**, **Katlanabilir**, **Efsaneler**, **Marka Hikayeleri**, **Özellik Rehberi**, **Nasıl Çalışır?** ve **Kaynaklar** bağlantıları her sayfada.
+- **Ortak menü**: Masaüstünde sekmeler, mobilde açılır menü; **Bütçeye Göre Telefon**, **Katlanabilir**, **Modeller & Anketler**, **Efsaneler**, **Marka Hikayeleri**, **Özellik Rehberi**, **Nasıl Çalışır?** ve **Kaynaklar** bağlantıları her sayfada.
+- **Modeller & Anketler (`modeller.html`)**: 2020 ve sonrasında duyurulan tüm telefon modelleri (marka listeleri + telefon kayıtlarından derlenir); arama, marka/yıl filtresi, fiyat/tarih sıralaması, sayfalama ve model detay modalı. Ayrıca 21 topluluk anketi: en iyi telefon, en iyi fotoğraf/video çeken telefon, pil, oyun, katlanabilir, fiyat/performans, tasarım, yazılım, ekran, şarj, iPhone vs Android ve düellolar. **Telefon modeli seçilen tüm anketlerde (13 anket) arama sistemi vardır**: model adı/marka/yıl yazıp 2020+ katalogdan seçim yapılır; katlanabilir anketi yalnızca katlanabilirleri arar. **En efsane telefon hangisiydi?** anketi ise 2010'dan beri tüm telefonları (2020–2026 katalog + 2010–2019 modeller + 2010–2015 ikonik modeller; toplam ~1.480 model) arar. Katalog açılışta ve 10 dakikada bir internetten canlı tazelenir; yeni keşfedilen modellerde duyuru tarihi henüz bilinmiyorsa GSMArena model kimliğinden tahmin edilir, ürün sayfası açıldığında kesin tarih ve özellikler canlı çekilir. Marka, arayüz, iPhone vs Android ve ikili düellolar gibi tercih anketleri sabit seçenekli kalır. Oylar sunucuda `data/polls.json` içinde saklanır; kullanıcı oyunu değiştirebilir.
 - **Katlanabilir telefonlar (`katlanabilir.html`)**: Bütçeye göre telefon formunun katlanabilirlere özel hâli. Fold, Flip, Razr, Magic V, Mate X, Find N, Mix Fold, OnePlus Open, X Fold gibi modeller isimlerinden otomatik ayırt edilir; `foldable=1` parametresiyle aynı canlı tarama, puanlama ve sonuç ekranı kullanılır. Sonuç sayfasında katlanabilir filtresi çip olarak görünür ve “Aramayı Değiştir” katlanabilir formuna döner.
 - **Efsaneler (`efsaneler.html`)**: Telefonlarla ilgili 63 efsane, marka kavgası ve tartışma; arama, kategori ve sonuç etiketi filtreleriyle. Her kartta kısa cevap, detaylı açıklama, pratik tavsiye ve dayanak bulunur.
 - **Marka Hikayeleri (`markalar.html`)**: Katalogdaki tüm markalar + sektörden çekilmiş tarihi markalar dahil 53 markanın kuruluş, yükseliş ve düşüş hikayesi. Aktif / sınırlı-niş / sektörden çekildi durum filtresi ve arama.
@@ -97,6 +100,9 @@ Her iki site de kısa süreli yoğun trafikte `429` döndürebilir. Bu yüzden:
 | `GET /api/meta` | Markalar, profiller, öncelikler, bütçe aralıkları, katalog istatistikleri |
 | `GET /api/recommend?brands=samsung,apple&min=20000&max=35000&w={"camera":3,...}` | NDJSON akışı: `status`, `warn`, `candidates`, `hit`, `scan`, `results`, `done` olayları |
 | `GET /api/phone/:id` | Tek telefonun tam detayı (özellik bölümleri, fiyat teklifleri, testler) |
+| `GET /api/models?since=2020` | 2020 ve sonrası tüm telefon modelleri; `?since=2010` efsane telefon anketi için 2010'dan itibaren tüm modelleri döndürür. Yanıt `live` alanında arka plan canlı yenileme durumunu taşır; `?refresh=1` (veya `?brand=samsung`) anında canlı tazeleme başlatır |
+| `GET /api/polls` | Anket tanımları ve oy sayıları |
+| `POST /api/polls/:id/vote` | `{ "optionId": "...", "previousOptionId": "..." }` ile oy ver / oyu değiştir; `en-efsane-telefon` anketinde seçenek `model:<telefon-id>` biçimindedir |
 | `GET /api/health` | Sağlık kontrolü |
 
 `w` parametresi öncelik ağırlıklarının JSON'udur. `&foldable=1` yalnızca katlanabilir modelleri döndürür. Geliştirme için `&live=0` canlı taramayı kapatır (yalnızca önbellek).
@@ -112,6 +118,8 @@ lib/
   gsmarena.js           Marka listesi ve ürün sayfası ayrıştırıcıları (HTML + markdown yedeği)
   akakce.js             Akakçe arama ayrıştırma ve model adı eşleştirme
   foldables.js          Katlanabilir model adı tespiti ve türü (book / flip / tri)
+  models.js             2020+ model kataloğu (marka listeleri + telefon kayıtları)
+  polls.js              Anket tanımları, oy sayımı ve data/polls.json kalıcılığı
   features.js           Ham özelliklerden sayısal metrikler ve özetler
   scoring.js            Profiller, öncelikler, puanlama, gerekçe/uyarı üretimi
   store.js              Disk önbelleği, listeler, fiyat ve detay getirme
@@ -125,20 +133,22 @@ public/
   efsaneler.html        Efsaneler sayfası: arama, kategori/sonuç filtreleri, 63 efsane kartı
   markalar.html         Marka hikayeleri sayfası: 53 marka, durum filtresi ve arama
   sozluk.html           Özellik rehberi: 69 terim, kategori filtresi ve arama
+  modeller.html         Tüm modeller (2020+) + anketler sayfası + model detay modalı
   styles.css            Tüm stiller
   menu.js               Tüm sayfalarda ortak menü (mobil açılır menü davranışı)
   app.js                Sayfaya göre (data-page=home|foldable|results) çalışan istemci mantığı
   efsaneler.js          Efsane verisi + arama/filtre mantığı (Node testlerinde de yüklenir)
   markalar.js           Marka hikayeleri verisi + arama/filtre mantığı
   sozluk.js             Özellik terimleri verisi + arama/filtre mantığı
+  modeller.js           Model kataloğu arayüzü + anket oylama arayüzü
   weights.js            Yüzde ağırlık modeli (toplam daima %100; tarayıcı + Node testleri)
   favicon.svg
 data/                   Çalışma zamanı önbelleği (lists/, phones/)
 ```
 
-Kısayol yolları: `/sonuclar` → `sonuclar.html`, `/katlanabilir` → `katlanabilir.html`, `/efsaneler` → `efsaneler.html`, `/markalar` → `markalar.html`, `/sozluk` ve `/ozellik-rehberi` → `sozluk.html`.
+Kısayol yolları: `/sonuclar` → `sonuclar.html`, `/katlanabilir` → `katlanabilir.html`, `/efsaneler` → `efsaneler.html`, `/markalar` → `markalar.html`, `/sozluk` ve `/ozellik-rehberi` → `sozluk.html`, `/modeller` ve `/anketler` → `modeller.html`. Anket oyları çalışma zamanında `data/polls.json` dosyasına yazılır (`.gitignore` dışında tutulur).
 
-Ağ gerektirmeyen doğrulama testleri için: `npm test` (model eşleştirme, özellik çıkarımı, puanlama, yüzde ağırlık modeli, efsane verisi/arama, katlanabilir tespiti, marka hikayeleri, özellik rehberi verisi ve tüm sayfalarda menü-ikon bütünlüğünü sınar).
+Ağ gerektirmeyen doğrulama testleri için: `npm test` (model eşleştirme, özellik çıkarımı, puanlama, yüzde ağırlık modeli, efsane verisi/arama, katlanabilir tespiti, marka hikayeleri, özellik rehberi verisi, 2020+ model kataloğu, anket oy mantığı ve tüm sayfalarda menü-ikon bütünlüğünü sınar).
 
 ## Notlar ve sınırlar
 
