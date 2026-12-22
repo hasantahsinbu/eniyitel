@@ -4,7 +4,8 @@
  * Tarayıcıda window.WeightModel olarak, testlerde Node vm içinde yüklenir.
  *
  * Temel kurallar:
- *  - Etkin önceliklerin yüzdeleri tam sayıdır, her biri en az %1'dir ve toplamları HER ZAMAN 100'dür.
+ *  - Etkin önceliklerin yüzdeleri pozitiftir (en az %1) ve toplamları HER ZAMAN 100'dür.
+ *    Dengeli profilde 12 kritere eşit pay (%8,333...) düşer; kullanıcı değişimiyle ondalıklı olabilir.
  *  - Hiçbir öncelik diğerleri en az %1 kalmadan %100'e kadar yükseltilemez (üst sınır: 100 − (n−1)).
  *  - Artırma farkı diğer önceliklerden düşülür, azaltma farkı diğerlerine eklenir; böylece toplam
  *    101, 110, 800 gibi değerlere asla çıkmaz.
@@ -91,7 +92,7 @@
 
     const old = weights[key];
     const maxAllowed = TOTAL - (n - 1); // diğer her etkin öncelik en az %1 kalır
-    let t = Math.round(Number(targetRaw));
+    let t = Math.round(Number(targetRaw) * 100) / 100;
     if (!Number.isFinite(t)) t = old;
     const target = Math.max(MIN_PCT, Math.min(maxAllowed, t));
     const delta = target - old;
@@ -133,6 +134,10 @@
   function enable(weights, track, order, manualSet, key, defaultPct) {
     const pct = defaultPct == null ? 10 : Math.max(MIN_PCT, Math.round(defaultPct));
     const active = activeKeys(weights, order);
+    if (active.includes(key)) {
+      // Zaten etkin öncelik: payını mevcut toplamı bozmadan yeni değere ayarla
+      return adjust(weights, track, order, manualSet, key, pct, { typed: false });
+    }
     manualSet.delete(key);
     if (!active.length) {
       weights[key] = TOTAL;
@@ -168,7 +173,8 @@
   function isValid(weights) {
     const values = Object.values(weights).filter((w) => w > 0);
     if (!values.length) return false;
-    return values.every((w) => Number.isInteger(w) && w >= MIN_PCT) && values.reduce((s, w) => s + w, 0) === TOTAL;
+    return values.every((w) => Number.isFinite(w) && w >= MIN_PCT - 1e-9)
+      && Math.abs(values.reduce((s, w) => s + w, 0) - TOTAL) < 0.01;
   }
 
   root.WeightModel = { TOTAL, MIN_PCT, activeKeys, sumWeights, orderOthers, adjust, enable, disable, isValid };

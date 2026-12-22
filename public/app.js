@@ -8,6 +8,13 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const WM = window.WeightModel; // public/weights.js — yüzde ağırlığı modeli (toplam daima %100)
+  // Dengeli profil: 12 kritere eşit pay (%100 / 12 ≈ %8,33). Meta gelene kadar yedek değerler.
+  const EQUAL_WEIGHT = 100 / 12;
+  const EQUAL_WEIGHTS = {
+    camera: EQUAL_WEIGHT, battery: EQUAL_WEIGHT, performance: EQUAL_WEIGHT, gaming: EQUAL_WEIGHT,
+    display: EQUAL_WEIGHT, charging: EQUAL_WEIGHT, updates: EQUAL_WEIGHT, compact: EQUAL_WEIGHT,
+    value: EQUAL_WEIGHT, storage: EQUAL_WEIGHT, water: EQUAL_WEIGHT, audio: EQUAL_WEIGHT,
+  };
 
   const esc = (s) =>
     String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -24,6 +31,8 @@
     const r = Math.round(w * 100) / 100;
     return Number.isInteger(r) ? String(r) : String(r).replace('.', ',');
   };
+  // type="number" girdileri ondalık ayırıcı olarak nokta bekler
+  const weightInputValue = (w) => String(Math.round(Number(w) * 100) / 100);
   const fmtDate = (ts) => {
     if (!ts) return '—';
     try {
@@ -126,8 +135,8 @@
     if (yearEl) yearEl.textContent = String(new Date().getFullYear());
     bindGlobalEvents();
 
-    // Varsayılan ağırlıklar (meta gelene kadar yedek; Dengeli profili, toplam %100)
-    state.weights = { camera: 20, battery: 20, performance: 15, display: 12, value: 18, updates: 10, compact: 5 };
+    // Varsayılan ağırlıklar (meta gelene kadar yedek; Dengeli profili: tüm kriterlere eşit pay)
+    state.weights = { ...EQUAL_WEIGHTS };
 
     try {
       const res = await fetch('/api/meta', { headers: { Accept: 'application/json' } });
@@ -205,7 +214,7 @@
         const raw = JSON.parse(params.get('w'));
         const clean = {};
         for (const p of state.priorities) {
-          const n = Math.round(Number(raw?.[p.key]));
+          const n = Number(raw?.[p.key]);
           if (Number.isFinite(n) && n > 0) clean[p.key] = Math.min(100, n);
         }
         if (Object.keys(clean).length) {
@@ -375,7 +384,7 @@
       try {
         const raw = JSON.parse(params.get('w'));
         for (const p of state.priorities) {
-          const n = Math.round(Number(raw?.[p.key]));
+          const n = Number(raw?.[p.key]);
           if (Number.isFinite(n) && n > 0) weights[p.key] = Math.min(100, n);
         }
       } catch { weights = {}; }
@@ -621,10 +630,10 @@
             <span class="prio-icon">${icon(p.icon)}</span>
             <span class="prio-name"><b>${esc(p.name)}</b><small>${esc(p.desc || '')}</small></span>
           </button>
-          <input type="range" class="prio-slider" name="prio-range-${esc(p.key)}" min="${on ? minAllowed : 1}" max="${on ? maxAllowed : 100}" step="1" value="${on ? w : 0}" data-act="range" aria-label="${esc(p.name)} ağırlık kaydırıcısı" tabindex="${tab}" ${dis}>
+          <input type="range" class="prio-slider" name="prio-range-${esc(p.key)}" min="${on ? minAllowed : 1}" max="${on ? maxAllowed : 100}" step="0.01" value="${on ? weightInputValue(w) : 0}" data-act="range" aria-label="${esc(p.name)} ağırlık kaydırıcısı" tabindex="${tab}" ${dis}>
           <div class="prio-control">
             <button type="button" class="step-btn" data-act="dec" aria-label="${esc(p.name)} yüzdesini azalt" title="${esc(lockTitle || '−5')}" tabindex="${tab}" ${dis}>−</button>
-            <label class="pct-field" title="${esc(lockTitle)}"><input type="number" name="prio-input-${esc(p.key)}" inputmode="numeric" min="${on ? minAllowed : 0}" max="${on ? maxAllowed : 100}" step="5" value="${on ? fmtWeight(w) : 0}" data-act="input" aria-label="${esc(p.name)} yüzdesi" tabindex="${tab}" ${dis}><span>%</span></label>
+            <label class="pct-field" title="${esc(lockTitle)}"><input type="number" name="prio-input-${esc(p.key)}" inputmode="decimal" min="${on ? minAllowed : 0}" max="${on ? maxAllowed : 100}" step="0.01" value="${on ? weightInputValue(w) : 0}" data-act="input" aria-label="${esc(p.name)} yüzdesi" tabindex="${tab}" ${dis}><span>%</span></label>
             <button type="button" class="step-btn" data-act="inc" aria-label="${esc(p.name)} yüzdesini artır" title="${esc(lockTitle || '+5')}" tabindex="${tab}" ${dis}>+</button>
           </div>
         </div>`;
@@ -647,7 +656,7 @@
 
     const total = totalWeight();
     const n = activeKeysInOrder().length;
-    $('#prio-summary').classList.toggle('warn', total !== 100);
+    $('#prio-summary').classList.toggle('warn', Math.abs(total - 100) > 0.01);
     $('#prio-total-value').textContent = `%${fmtWeight(total)}`;
     $('#prio-total-fill').style.width = `${Math.max(0, Math.min(100, total))}%`;
     $('#prio-note').textContent = n <= 1
@@ -664,8 +673,8 @@
       if (!(w > 0)) continue;
       const num = row.querySelector('input[data-act="input"]');
       const range = row.querySelector('input[data-act="range"]');
-      if (num) num.value = String(w);
-      if (range) range.value = String(w);
+      if (num) num.value = weightInputValue(w);
+      if (range) range.value = weightInputValue(w);
     }
     syncPriorityMeta();
   }
@@ -675,8 +684,15 @@
    * Toplam her zaman %100 kalır. typed=true → sayı kutusuna elle yazıldı (değer sabitlenir).
    */
   function changePriorityTo(key, target, { typed = false } = {}) {
-    const raw = Math.round(Number(target));
+    const raw = Math.round(Number(target) * 100) / 100;
     if (!Number.isFinite(raw)) return;
+    const current = state.weights[key] || 0;
+    // Görünen iki ondalık değerle aynı sayı yazıldıysa (ör. Dengeli'de 8,33) dağılımı bozma
+    if (Math.abs(raw - current) < 0.005) {
+      if (typed) state.manual.add(key);
+      syncWeightRows();
+      return;
+    }
     const n = activeKeysInOrder().length;
     const maxAllowed = n > 1 ? 100 - (n - 1) : 100;
     WM.adjust(state.weights, state.track, prioOrder(), state.manual, key, raw, { typed });
@@ -722,12 +738,12 @@
   function cleanWeights() {
     const out = {};
     for (const p of state.priorities) {
-      const n = Math.round(Number(state.weights[p.key]));
-      if (Number.isInteger(n) && n > 0) out[p.key] = n;
+      const n = Number(state.weights[p.key]);
+      if (Number.isFinite(n) && n > 0) out[p.key] = Math.min(100, n);
     }
     return Object.keys(out).length
       ? out
-      : { ...(state.profiles.find((p) => p.key === 'balanced')?.weights || { camera: 20, battery: 20, performance: 15, display: 12, value: 18, updates: 10, compact: 5 }) };
+      : { ...(state.profiles.find((p) => p.key === 'balanced')?.weights || EQUAL_WEIGHTS) };
   }
 
   /* ------------------------------ arama akışı (sonuç sayfası) ------------------------------ */

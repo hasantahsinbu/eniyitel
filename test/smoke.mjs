@@ -184,13 +184,23 @@ const sum = (w) => Object.values(w).reduce((s, v) => s + v, 0);
 const adj = (s, key, target, opts) => WM.adjust(s.weights, s.track, W_ORDER, s.manual, key, target, opts);
 const en = (s, key, pct = 10) => WM.enable(s.weights, s.track, W_ORDER, s.manual, key, pct);
 const dis = (s, key) => WM.disable(s.weights, s.track, W_ORDER, s.manual, key);
-const valid = (s) => { assert.equal(sum(s.weights), 100, `toplam ${sum(s.weights)}`); assert.equal(WM.isValid(s.weights), true, `geçersiz: ${JSON.stringify(s.weights)}`); };
+const valid = (s) => {
+  assert.ok(Math.abs(sum(s.weights) - 100) < 0.01, `toplam ${sum(s.weights)}`);
+  assert.equal(WM.isValid(s.weights), true, `geçersiz: ${JSON.stringify(s.weights)}`);
+};
 
-test('tüm profillerin yüzdeleri tam sayı, en az %1 ve toplamı 100', () => {
+test('tüm profillerin ağırlıkları en az %1 ve toplamı 100', () => {
   for (const p of PROFILES) {
-    assert.equal(sum(p.weights), 100, `${p.name} toplamı ${sum(p.weights)}`);
-    assert.ok(Object.values(p.weights).every((w) => Number.isInteger(w) && w >= 1), p.name);
+    assert.ok(Math.abs(sum(p.weights) - 100) < 0.01, `${p.name} toplamı ${sum(p.weights)}`);
+    assert.ok(Object.values(p.weights).every((w) => w >= 1), p.name);
   }
+});
+test('Dengeli profilde 12 kriterin tamamı eşit yüzdeye sahip (%100 / 12)', () => {
+  const balanced = PROFILES.find((p) => p.key === 'balanced');
+  assert.deepEqual(Object.keys(balanced.weights).sort(), [...W_ORDER].sort(), 'Dengeli tüm kriterleri içermeli');
+  const values = Object.values(balanced.weights);
+  assert.ok(values.every((w) => Math.abs(w - 100 / 12) < 1e-9), 'Dengeli ağırlıkları eşit olmalı');
+  assert.ok(Math.abs(sum(balanced.weights) - 100) < 0.01);
 });
 test('kaydırıcı/+/− ile artırınca fark önce en son değiştirilen öncelikten düşülür (%101 olmaz)', () => {
   const s = wstate({ camera: 30, performance: 50, battery: 20 }, 'camera');
@@ -236,7 +246,8 @@ test('bütün öncelikleri makslamaya çalışmak bile toplamı 100 tutar (asla 
   assert.equal(Object.values(s.weights).sort((a, b) => a - b).join(','), '1,1,98');
   const big = wstate(PROFILES[0].weights);
   for (let round = 0; round < 6; round++) for (const key of Object.keys(big.weights)) { adj(big, key, 100); valid(big); }
-  assert.equal(Object.values(big.weights).filter((w) => w === 1).length, 6);
+  assert.equal(Object.values(big.weights).filter((w) => Math.abs(w - 1) < 1e-6).length, 11);
+  assert.equal(Object.values(big.weights).filter((w) => w > 1).length, 1);
 });
 test('yeni öncelik eklemek %10 alır; pay önce tercih edilenden, yoksa en yüksek paylıdan düşülür', () => {
   const s = wstate({ camera: 30, performance: 50, battery: 20 }, 'camera');
