@@ -170,6 +170,20 @@
     return true;
   }
 
+  /**
+   * Seçili (etkin) tüm önceliklerin yüzdesini eşitler: her biri %100 / etkin sayısı.
+   * Kapalı önceliklere dokunulmaz; elle yazılan sabit değerler ve tercih sırası temizlenir.
+   * @returns {number} eşitlenen etkin öncelik sayısı (etkin öncelik yoksa 0)
+   */
+  function equalize(weights, order, manualSet) {
+    const active = activeKeys(weights, order);
+    if (!active.length) return 0;
+    const share = TOTAL / active.length;
+    for (const k of active) weights[k] = share;
+    if (manualSet) manualSet.clear();
+    return active.length;
+  }
+
   function isValid(weights) {
     const values = Object.values(weights).filter((w) => w > 0);
     if (!values.length) return false;
@@ -177,5 +191,5 @@
       && Math.abs(values.reduce((s, w) => s + w, 0) - TOTAL) < 0.01;
   }
 
-  root.WeightModel = { TOTAL, MIN_PCT, activeKeys, sumWeights, orderOthers, adjust, enable, disable, isValid };
+  root.WeightModel = { TOTAL, MIN_PCT, activeKeys, sumWeights, orderOthers, adjust, enable, disable, equalize, isValid };
 })(typeof window !== 'undefined' ? window : globalThis);

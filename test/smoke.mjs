@@ -383,6 +383,22 @@ test('API ağırlıkları yüzde olarak kabul eder (0–100)', () => {
   assert.deepEqual(resolveWeights({ camera: 30, performance: 50, battery: 20 }), { camera: 30, performance: 50, battery: 20 });
   assert.equal(resolveWeights({ camera: 500 }).camera, 100);
 });
+test('Eşitle yalnızca seçili kriterlerin yüzdelerini eşitler', () => {
+  const s = wstate({ camera: 45, performance: 35, battery: 20, gaming: 0 });
+  s.manual.add('camera');
+  assert.equal(WM.equalize(s.weights, W_ORDER, s.manual), 3);
+  for (const k of ['camera', 'performance', 'battery']) {
+    assert.ok(Math.abs(s.weights[k] - 100 / 3) < 1e-9, `${k} eşit değil: ${s.weights[k]}`);
+  }
+  assert.equal(s.weights.gaming, 0, 'kapalı kriter açılmamalı');
+  assert.equal(s.manual.size, 0, 'elle sabitlenen değerler temizlenmeli');
+  valid(s);
+
+  const one = wstate({ camera: 100 });
+  assert.equal(WM.equalize(one.weights, W_ORDER, one.manual), 1);
+  assert.equal(one.weights.camera, 100);
+  assert.equal(WM.equalize({}, W_ORDER), 0);
+});
 
 console.log('\nEfsaneler & menü');
 const mythSandbox = { window: {} };
@@ -393,6 +409,13 @@ const htmlFiles = ['index.html', 'sonuclar.html', 'efsaneler.html', 'katlanabili
   html: fs.readFileSync(new URL('../public/' + name, import.meta.url), 'utf8'),
 }));
 
+test('Eşitle düğmesi hem ana sayfada hem katlanabilir sayfasında var', () => {
+  for (const name of ['index.html', 'katlanabilir.html']) {
+    const html = htmlFiles.find((f) => f.name === name).html;
+    assert.ok(html.includes('id="priorities-equalize"'), `${name}: Eşitle düğmesi yok`);
+    assert.ok(html.includes('id="priorities-reset"'), `${name}: Profile sıfırla düğmesi yok`);
+  }
+});
 test('efsane verisi bütünlüklü: benzersiz kimlik, geçerli kategori/sonuç, zorunlu alanlar', () => {
   assert.ok(ED && Array.isArray(ED.MYTHS), 'EfsanelerData yüklenemedi');
   assert.ok(ED.MYTHS.length >= 40, `beklenen en az 40 efsane, bulunan ${ED.MYTHS.length}`);

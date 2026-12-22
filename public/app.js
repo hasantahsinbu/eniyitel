@@ -326,7 +326,8 @@
       if (raw === '' || !Number.isFinite(v) || v <= 0) togglePriorityOff(key);
       else changePriorityTo(key, v, { typed: true });
     });
-    $('#priorities-reset').addEventListener('click', () => applyProfile(state.lastProfileKey));
+    $('#priorities-reset')?.addEventListener('click', () => applyProfile(state.lastProfileKey));
+    $('#priorities-equalize')?.addEventListener('click', equalizePriorities);
   }
 
   /** Formu doğrular, kriterleri URL parametrelerine çevirip sonuçlar sayfasına (sonuclar.html) gider. */
@@ -930,13 +931,36 @@
     const p = state.profiles.find((x) => x.key === key) || state.profiles[0];
     if (!p) return;
     state.lastProfileKey = p.key;
-    state.weights = { ...p.weights };
+    // Dengeli: tüm kriterler seçili olmalı ve eşit pay almalı (%100 / kriter sayısı)
+    if (p.key === 'balanced' && state.priorities.length) {
+      const share = 100 / state.priorities.length;
+      state.weights = Object.fromEntries(state.priorities.map((x) => [x.key, share]));
+    } else {
+      state.weights = { ...p.weights };
+    }
     state.track = { lastKey: null, runKey: null, runDonor: null };
     state.manual = new Set();
     if (!silent) {
       renderProfiles();
       renderPriorities();
     }
+  }
+
+  /** Seçili (etkin) tüm kriterlerin yüzdesini eşitler: her biri %100 / seçili sayısı. */
+  function equalizePriorities() {
+    const keys = activeKeysInOrder();
+    if (keys.length < 2) {
+      toast('Eşitlenmek için en az iki kriter seçili olmalı.');
+      return;
+    }
+    const share = 100 / keys.length;
+    const already = keys.every((k) => Math.abs((state.weights[k] || 0) - share) < 0.005);
+    state.track = { lastKey: null, runKey: null, runDonor: null };
+    const count = WM.equalize(state.weights, prioOrder(), state.manual);
+    renderPriorities();
+    toast(already
+      ? `Seçili ${count} kriter zaten eşit: her biri %${fmtWeight(share)}.`
+      : `Seçili ${count} kriterin yüzdesi eşitlendi: her biri %${fmtWeight(share)}.`);
   }
 
   function renderProfiles() {
