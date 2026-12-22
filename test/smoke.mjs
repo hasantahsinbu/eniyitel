@@ -15,6 +15,10 @@ import { parseCriteria } from '../lib/pipeline.js';
 import { listModels } from '../lib/models.js';
 import { POLLS, POLL_CATEGORIES, applyVote, buildPollPayload } from '../lib/polls.js';
 import { BRANDS } from '../lib/config.js';
+import {
+  getAiConfig, getAiStatus, checkRateLimit, resetAiState, extractJson,
+  normalizeWeights, validateParsedCriteria, parseQueryWithAi, explainPhones, chatWithAi, AiError,
+} from '../lib/ai.js';
 
 // Tarayıcıdaki yüzde ağırlık modelini (public/weights.js) Node içinde yükle
 const wmSandbox = {};
@@ -33,6 +37,54 @@ function test(name, fn) {
     process.exitCode = 1;
   }
 }
+
+async function testAsync(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log(`  ✓ ${name}`);
+  } catch (err) {
+    console.error(`  ✗ ${name}\n    ${err.message}`);
+    process.exitCode = 1;
+  }
+}
+
+const AI_ENV_KEYS = [
+  'OPENROUTER_API_KEY', 'OPENROUTER_KEY', 'OPENROUTER_MODELS', 'OPENROUTER_MODEL',
+  'AI_ENABLED', 'AI_RETRY_DELAY_MS', 'AI_TOTAL_TIMEOUT_MS', 'AI_REQUEST_TIMEOUT_MS',
+  'AI_USAGE_DISABLED', 'AI_RATE_LIMIT_PER_10MIN', 'AI_PARSE_CACHE_MINUTES', 'AI_EXPLAIN_CACHE_HOURS',
+];
+function snapshotAiEnv() {
+  return Object.fromEntries(AI_ENV_KEYS.map((k) => [k, process.env[k]]));
+}
+function restoreAiEnv(snap) {
+  for (const [k, v] of Object.entries(snap)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+}
+function setAiTestEnv(overrides = {}) {
+  process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
+  process.env.OPENROUTER_MODELS = 'model-a:free,model-b:free';
+  process.env.AI_ENABLED = '1';
+  process.env.AI_RETRY_DELAY_MS = '0';
+  process.env.AI_TOTAL_TIMEOUT_MS = '5000';
+  process.env.AI_REQUEST_TIMEOUT_MS = '2000';
+  process.env.AI_USAGE_DISABLED = '1';
+  process.env.AI_RATE_LIMIT_PER_10MIN = '30';
+  delete process.env.OPENROUTER_KEY;
+  delete process.env.OPENROUTER_MODEL;
+  Object.assign(process.env, overrides);
+}
+const mockJsonResponse = (status, data) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  text: async () => JSON.stringify(data),
+});
+const chatCompletion = (message, usage = { prompt_tokens: 12, completion_tokens: 8 }) => ({
+  choices: [{ message }],
+  usage,
+});
 
 const offer = (name, price = 30000) => ({
   name, price, offerCount: 5, url: 'https://www.akakce.com/cep-telefonu/x.html', category: 'phone',
@@ -669,6 +721,255 @@ test('sayfalardaki ikon referansları tanımlı sembollere işaret ediyor', () =
     const defined = new Set([...html.matchAll(/<symbol id="([^"]+)"/g)].map((m) => m[1]));
     const used = [...html.matchAll(/<use href="#([^"]+)"/g)].map((m) => m[1]);
     for (const id of used) assert.ok(defined.has(id), `${name}: tanımsız ikon #${id}`);
+  }
+});
+
+console.log('\nYapay zekâ katmanı (OpenRouter)');
+test('AI JSON ayrıştırma ve kriter doğrulama güvenli çalışır', () => {
+  assert.deepEqual(extractJson('```json\n{"a":1}\n```'), { a: 1 });
+  assert.deepEqual(extractJson('Yanıt: {"min":100,"max":200} teşekkürler'), { min: 100, max: 200 });
+  assert.equal(extractJson('düz metin'), null);
+  assert.equal(extractJson('{bozuk'), null);
+
+  const validated = validateParsedCriteria({
+    min: '45.000 TL',
+    max: 30000,
+    brands: ['apple', 'bilinmeyen-marka', 'samsung', 'apple'],
+    foldable: 'true',
+    profile: 'camera',
+    weights: null,
+    interpretation: 'Kamera öncelikli telefonlar.',
+    confidence: 1.4,
+  });
+  assert.equal(validated.criteria.min, 30000, 'min/max yer değiştirmeli');
+  assert.equal(validated.criteria.max, 45000);
+  assert.deepEqual(validated.criteria.brands, ['apple', 'samsung']);
+  assert.equal(validated.criteria.foldable, true);
+  assert.equal(validated.criteria.profile, 'camera');
+  assert.equal(validated.criteria.weights.camera > validated.criteria.weights.battery, true);
+  assert.equal(validated.interpretation, 'Kamera öncelikli telefonlar.');
+  assert.equal(validated.confidence, 1);
+
+  const custom = validateParsedCriteria({
+    max: 40000,
+    foldable: false,
+    profile: null,
+    weights: { camera: 60, battery: 30, gaming: 10, bilinmeyen: 99, audio: -5 },
+  });
+  assert.equal(Object.hasOwn(custom.criteria.weights, 'bilinmeyen'), false);
+  assert.equal(Object.hasOwn(custom.criteria.weights, 'audio'), false);
+  assert.ok(Math.abs(Object.values(custom.criteria.weights).reduce((s, v) => s + v, 0) - 100) < 0.01);
+  assert.equal(custom.criteria.weights.camera, 60);
+  assert.equal(custom.criteria.profile, null);
+
+  const tiny = normalizeWeights({ camera: 1, battery: 1, performance: 1, gaming: 1000 });
+  assert.equal(Object.values(tiny).every((v) => v >= 1), true);
+  assert.ok(Math.abs(Object.values(tiny).reduce((s, v) => s + v, 0) - 100) < 0.01);
+
+  const empty = validateParsedCriteria({});
+  assert.equal(empty.criteria.profile, 'balanced');
+  assert.equal(empty.criteria.max, null);
+  assert.ok(Math.abs(Object.values(empty.criteria.weights).reduce((s, v) => s + v, 0) - 100) < 0.01);
+});
+
+test('AI durumu anahtar/yapılandırmaya göre açılıp kapanır', () => {
+  const snap = snapshotAiEnv();
+  try {
+    process.env.OPENROUTER_API_KEY = '';
+    delete process.env.OPENROUTER_KEY;
+    process.env.AI_ENABLED = '1';
+    assert.equal(getAiStatus().enabled, false);
+    setAiTestEnv({ OPENROUTER_MODELS: 'a:free, b:free, a:free' });
+    const cfg = getAiConfig();
+    assert.equal(cfg.enabled, true);
+    assert.deepEqual(cfg.models, ['a:free', 'b:free']);
+    assert.equal(getAiStatus().model, 'a:free');
+    setAiTestEnv({ AI_ENABLED: '0' });
+    assert.equal(getAiStatus().enabled, false);
+  } finally {
+    restoreAiEnv(snap);
+  }
+});
+
+test('AI hız sınırı pencere içinde uygulanır ve süre sonunda sıfırlanır', () => {
+  const snap = snapshotAiEnv();
+  try {
+    setAiTestEnv({ AI_RATE_LIMIT_PER_10MIN: '2' });
+    resetAiState();
+    const t0 = 1_000_000;
+    assert.equal(checkRateLimit('ip-test', { now: t0 }).ok, true);
+    assert.equal(checkRateLimit('ip-test', { now: t0 + 10 }).ok, true);
+    const blocked = checkRateLimit('ip-test', { now: t0 + 20 });
+    assert.equal(blocked.ok, false);
+    assert.ok(blocked.retryAfterSec > 0);
+    assert.equal(checkRateLimit('ip-test', { now: t0 + 10 * 60 * 1000 }).ok, true);
+  } finally {
+    resetAiState();
+    restoreAiEnv(snap);
+  }
+});
+
+await testAsync('AI doğal dil araması: bozuk/429 model atlanır, geçerli yanıt önbelleğe alınır', async () => {
+  const snap = snapshotAiEnv();
+  const originalFetch = globalThis.fetch;
+  try {
+    setAiTestEnv({ OPENROUTER_MODELS: 'bozuk:free, gecersiz:free, calisan:free' });
+    resetAiState();
+    const calls = [];
+    globalThis.fetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      calls.push(body.model);
+      assert.equal(url, 'https://openrouter.ai/api/v1/chat/completions');
+      assert.equal(opts.headers.Authorization, 'Bearer test-openrouter-key');
+      if (body.model === 'bozuk:free') {
+        return mockJsonResponse(429, { error: { message: 'temporarily rate-limited upstream' } });
+      }
+      if (body.model === 'gecersiz:free') return mockJsonResponse(200, chatCompletion({ content: 'geçerli JSON değil' }));
+      return mockJsonResponse(200, chatCompletion({
+        content: '```json\n{"min":null,"max":45000,"brands":["samsung"],"foldable":false,"profile":null,"weights":{"camera":60,"battery":40},"interpretation":"45.000 ₺ altı kamera ve batarya öncelikli.","confidence":0.9}\n```',
+      }));
+    };
+    const first = await parseQueryWithAi('45 bin lira altı kamera ve batarya önemli');
+    assert.equal(first.source, 'ai');
+    assert.equal(first.model, 'calisan:free');
+    assert.equal(first.criteria.max, 45000);
+    assert.deepEqual(first.criteria.brands, ['samsung']);
+    assert.equal(first.criteria.weights.camera, 60);
+    assert.match(first.interpretation, /45\.000/);
+    assert.ok(calls.filter((m) => m === 'bozuk:free').length >= 2, '429 model tekrar denenmeli');
+    assert.ok(calls.includes('gecersiz:free'), 'geçersiz JSON dönen model atlanmalı');
+    assert.ok(calls.includes('calisan:free'));
+
+    const countBefore = calls.length;
+    const second = await parseQueryWithAi('45 bin lira altı kamera ve batarya önemli');
+    assert.equal(second.source, 'cache');
+    assert.equal(calls.length, countBefore, 'önbellek isteği dışarıya çıkmamalı');
+    assert.notEqual(second.criteria, first.criteria, 'önbellek kopyası döndürülmeli');
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetAiState();
+    restoreAiEnv(snap);
+  }
+});
+
+await testAsync('AI açıklaması: bilinmeyen alanlar dışarı sızmaz, yanıt doğrulanır ve cache döner', async () => {
+  const snap = snapshotAiEnv();
+  const originalFetch = globalThis.fetch;
+  try {
+    setAiTestEnv({ OPENROUTER_MODELS: 'aciklama:free' });
+    resetAiState();
+    let requests = 0;
+    let seenBody = '';
+    globalThis.fetch = async (url, opts) => {
+      requests++;
+      seenBody = opts.body;
+      return mockJsonResponse(200, chatCompletion({
+        content: JSON.stringify({
+          summaries: [
+            { id: '101', summary: 'Kısa ve dengeli bir seçenek.', pros: ['a', 'b', 'c', 'fazla'], cons: ['x', 'y', 'z'], gizli: 'atılmalı' },
+            { id: '102', summary: 'Bataryası güçlü.', pros: [], cons: [] },
+            { id: 'sahte', summary: 'İstenmeyen telefon.' },
+          ],
+        }),
+      }));
+    };
+    const result = await explainPhones({
+      phones: [
+        { id: '101', name: 'Test Telefonu A', price: 30000, features: { chipset: 'Test Chip', secretField: 'SIZMAMALI' } },
+        { id: '102', name: 'Test Telefonu B', price: 35000, features: { battery: '5000 mAh' } },
+      ],
+      criteria: { max: 40000, weights: { camera: 50, battery: 50 } },
+    });
+    assert.equal(result.model, 'aciklama:free');
+    assert.equal(result.summaries.length, 2);
+    assert.deepEqual(result.summaries.map((s) => s.id), ['101', '102']);
+    assert.equal(result.summaries[0].pros.length, 3);
+    assert.equal(result.summaries[0].cons.length, 2);
+    assert.equal(seenBody.includes('SIZMAMALI'), false, 'izyolojik olmayan alanlar AI isteğine girmemeli');
+    assert.equal(seenBody.includes('secretField'), false);
+
+    const cached = await explainPhones({
+      phones: [
+        { id: '101', name: 'Test Telefonu A', price: 30000, features: { chipset: 'Test Chip', secretField: 'SIZMAMALI' } },
+        { id: '102', name: 'Test Telefonu B', price: 35000, features: { battery: '5000 mAh' } },
+      ],
+      criteria: { max: 40000, weights: { camera: 50, battery: 50 } },
+    });
+    assert.equal(cached.source, 'cache');
+    assert.equal(requests, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetAiState();
+    restoreAiEnv(snap);
+  }
+});
+
+await testAsync('AI sohbeti yalnızca okuma araçlarıyla çalışır ve araç döngüsünü tamamlar', async () => {
+  const snap = snapshotAiEnv();
+  const originalFetch = globalThis.fetch;
+  try {
+    setAiTestEnv({ OPENROUTER_MODELS: 'sohbet:free' });
+    resetAiState();
+    const bodies = [];
+    globalThis.fetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      bodies.push(body);
+      if (bodies.length === 1) {
+        return mockJsonResponse(200, chatCompletion({
+          content: '',
+          tool_calls: [{
+            id: 'call_1',
+            type: 'function',
+            function: { name: 'get_brand_story', arguments: JSON.stringify({ brand: 'nokia' }) },
+          }],
+        }));
+      }
+      return mockJsonResponse(200, chatCompletion({
+        content: 'Nokia 1865’te kurulan Finlandiyalı bir telekomünikasyon şirketidir. (Site verileri)',
+      }));
+    };
+    const result = await chatWithAi({ messages: [{ role: 'user', content: 'Nokia kısaca nedir?' }] });
+    assert.match(result.answer, /Nokia/);
+    assert.equal(result.model, 'sohbet:free');
+    assert.deepEqual(result.toolsUsed, ['get_brand_story']);
+    assert.equal(bodies.length, 2, 'araç çağrısı + son yanıt için 2 tur gerekir');
+    const toolNames = (bodies[0].tools || []).map((t) => t.function.name);
+    assert.ok(toolNames.includes('search_phones'));
+    assert.ok(toolNames.includes('compare_phones'));
+    assert.equal(toolNames.some((n) => /vote|write|delete|update/i.test(n)), false, 'yazma aracı olmamalı');
+    assert.ok(toolNames.every((n) => ['search_phones', 'get_phone_detail', 'compare_phones', 'list_brands', 'get_brand_story', 'get_poll_results'].includes(n)));
+    const toolMsg = bodies[1].messages.find((m) => m.role === 'tool');
+    assert.ok(toolMsg && /Nokia/.test(toolMsg.content), 'araç sonucu modele geri beslenmeli');
+
+    await assert.rejects(() => chatWithAi({ messages: [] }), (err) => err instanceof AiError && err.status === 400);
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetAiState();
+    restoreAiEnv(snap);
+  }
+});
+
+await testAsync('AI ağ hatası/erişim hatası kullanıcıya Türkçe ve yedekli hata döndürür', async () => {
+  const snap = snapshotAiEnv();
+  const originalFetch = globalThis.fetch;
+  try {
+    setAiTestEnv({ OPENROUTER_MODELS: 'hata:free' });
+    resetAiState();
+    globalThis.fetch = async () => mockJsonResponse(401, { error: { message: 'invalid key' } });
+    await assert.rejects(
+      () => parseQueryWithAi('kamera önemli'),
+      (err) => err instanceof AiError && err.code === 'ai_auth' && /Normal aramayı kullanabilirsin/.test(err.message),
+    );
+    globalThis.fetch = async () => { throw new Error('network down'); };
+    await assert.rejects(
+      () => parseQueryWithAi('batarya önemli'),
+      (err) => err instanceof AiError && err.code === 'ai_network' && err.status === 503,
+    );
+    assert.equal(getAiConfig().enabled, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetAiState();
+    restoreAiEnv(snap);
   }
 });
 

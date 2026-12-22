@@ -92,6 +92,32 @@
       <div class="eyebrow"><span class="dot"></span> GSMArena + Akakçe canlı verisiyle çalışır</div>
       <h1>Bütçene ve ihtiyacına en uygun <span class="grad">telefonu</span> saniyeler içinde bul.</h1>
       <p class="lead">Bütçeni, markanı ve önceliklerini söyle. Telefonları internetten canlı tarayalım; teknik özellikleri ve güncel Türkiye fiyatlarını karşılaştırıp sana en iyi eşleşmeyi seçelim.</p>
+
+      <!-- YAPAY ZEKÂ İLE DOĞAL DİL ARAMASI -->
+      <div class="ai-search-card hidden" id="ai-search-card">
+        <div class="ai-search-head">
+          <span class="ai-badge"><svg class="ic"><use href="#i-spark"/></svg> Yapay zekâ ile ara <span class="ai-beta">Ücretsiz</span></span>
+          <p>İhtiyacını kendi cümlelerinle yaz; bütçe, marka ve öncelikleri forma işleyelim. Sonuçları yine canlı GSMArena + Akakçe taraması belirler.</p>
+        </div>
+        <form id="ai-search-form" class="ai-search-form" autocomplete="off" novalidate>
+          <label class="ai-input-wrap">
+            <svg class="ic"><use href="#i-spark"/></svg>
+            <input id="ai-search-input" type="text" maxlength="500" placeholder="Örn. 40 bin liraya kadar kamerası güçlü, bataryası uzun giden bir telefon..." aria-label="Yapay zekâ ile doğal dilde telefon ara">
+          </label>
+          <button type="submit" class="btn-primary btn-sm" id="ai-search-submit">
+            <svg class="ic"><use href="#i-spark"/></svg>
+            <span class="btn-label">Anla</span>
+          </button>
+        </form>
+        <div class="ai-examples" id="ai-examples" aria-label="Örnek aramalar">
+          <button type="button" class="ai-example" data-ai-example="45 bin lira altı kamerası ve bataryası iyi bir telefon">45 bin ₺ altı, kamera + batarya</button>
+          <button type="button" class="ai-example" data-ai-example="Oyun oynayacağım, performansı öncelikli, bütçem 60.000 TL">Oyuncuya 60.000 ₺ altı</button>
+          <button type="button" class="ai-example" data-ai-example="Katlanabilir bir Samsung istiyorum, bütçem 80 bin TL">80 bin ₺'ye katlanabilir Samsung</button>
+        </div>
+        <div class="ai-search-status hidden" id="ai-search-status" role="status" aria-live="polite"></div>
+        <div class="ai-search-preview hidden" id="ai-search-preview"></div>
+      </div>
+
       <div class="hero-stats" id="hero-stats">
         <div class="stat"><b id="stat-phones">—</b><span>taranan telefon kaydı</span></div>
         <div class="stat"><b id="stat-prices">—</b><span>canlı fiyat kaydı</span></div>

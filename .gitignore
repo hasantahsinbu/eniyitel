@@ -1,3 +1,4 @@
 node_modules/
 .env
 data/polls.json
+data/ai-usage.json

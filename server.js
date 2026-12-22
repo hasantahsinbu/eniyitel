@@ -9,7 +9,11 @@ import { PRIORITIES, PROFILES } from './lib/scoring.js';
 import { parseCriteria, recommend, getPhoneDetail } from './lib/pipeline.js';
 import { listModels, startLiveRefresh, getLiveStatus } from './lib/models.js';
 import { getPollResults, castVote } from './lib/polls.js';
+import { getAiStatus, parseQueryWithAi, explainPhones, chatWithAi, checkRateLimit, AiError } from './lib/ai.js';
+import { loadEnv } from './lib/env.js';
 import * as store from './lib/store.js';
+
+loadEnv();
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -153,6 +157,53 @@ async function handleRequest(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const { pathname } = url;
 
+  // Yapay zekâ uçları: tarayıcıdan gelen istekler sunucudaki OpenRouter istemcisine gider
+  const aiMatch = /^\/api\/ai\/(parse|explain|chat)$/.exec(pathname);
+  if (req.method === 'POST' && aiMatch) {
+    const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || 'anon';
+    const rate = checkRateLimit('ai:' + ip);
+    if (!rate.ok) {
+      res.setHeader('Retry-After', String(rate.retryAfterSec));
+      json(res, 429, {
+        error: 'Çok fazla yapay zekâ isteği gönderildi. Biraz bekleyip tekrar dene; normal arama her zaman kullanılabilir.',
+        code: 'rate_limited',
+        retryAfterSec: rate.retryAfterSec,
+        fallback: true,
+      });
+      return;
+    }
+    const action = aiMatch[1];
+    let body;
+    try {
+      body = await readJsonBody(req, action === 'explain' ? 64 * 1024 : 24 * 1024);
+    } catch (err) {
+      json(res, err.status || 400, {
+        error: err.status === 413 ? 'İstek çok büyük' : 'Geçersiz JSON',
+        code: err.status === 413 ? 'too_large' : 'invalid_json',
+        fallback: true,
+      });
+      return;
+    }
+    try {
+      let result;
+      if (action === 'parse') result = await parseQueryWithAi(body.query);
+      else if (action === 'explain') result = await explainPhones(body);
+      else result = await chatWithAi(body);
+      json(res, 200, result);
+    } catch (err) {
+      if (err instanceof AiError) {
+        const payload = { error: err.message, code: err.code, fallback: true };
+        if (err.upstreamStatus != null) payload.upstreamStatus = err.upstreamStatus;
+        if (err.retryAfterSec != null) payload.retryAfterSec = err.retryAfterSec;
+        json(res, err.status || 503, payload);
+      } else {
+        console.error('[ai]', action, 'hatası:', err);
+        json(res, 500, { error: 'Yapay zekâ isteği işlenemedi. Normal aramayı kullanabilirsin.', code: 'ai_error', fallback: true });
+      }
+    }
+    return;
+  }
+
   // Anket oyu gönderme (POST) dışında yalnızca GET/HEAD desteklenir
   const voteMatch = /^\/api\/polls\/([a-z0-9-]+)\/vote$/.exec(pathname);
   if (req.method === 'POST' && voteMatch) {
@@ -191,11 +242,17 @@ async function handleRequest(req, res) {
       profiles: PROFILES,
       budgetPresets: BUDGET_PRESETS,
       stats,
+      ai: getAiStatus(),
       sources: [
         { key: 'gsmarena', name: 'GSMArena', role: 'Güncel model listeleri ve teknik özellikler', url: 'https://www.gsmarena.com/' },
         { key: 'akakce', name: 'Akakçe', role: 'Canlı Türkiye fiyatları ve satıcı teklifleri', url: 'https://www.akakce.com/' },
       ],
     });
+    return;
+  }
+
+  if (pathname === '/api/ai/status') {
+    json(res, 200, { ...getAiStatus(), fallback: 'normal' });
     return;
   }
 

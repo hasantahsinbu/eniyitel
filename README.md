@@ -14,6 +14,27 @@ PORT=8080 node server.js
 
 Sunucu açılışta yerel ve ağ adreslerini yazar (aynı Wi-Fi'daki telefondan da açabilirsin).
 
+### Yapay zekâ (isteğe bağlı, OpenRouter)
+
+Doğal dil araması, sonuç yorumları ve sohbet asistanı **OpenRouter** üzerinden ücretsiz modellerle çalışır. Anahtar yalnızca sunucuda kalır; tarayıcıya hiçbir zaman gönderilmez.
+
+```bash
+cp .env.example .env
+# .env içine OPENROUTER_API_KEY=... yaz
+```
+
+| Değişken | Varsayılan | Açıklama |
+|---|---|---|
+| `OPENROUTER_API_KEY` | — | OpenRouter API anahtarı (`.env` içinde tutulur, repoya eklenmez) |
+| `OPENROUTER_MODELS` | 4 ücretsiz model | Virgülle ayrılmış model listesi; 429/hatalı yanıtta sıradaki denenir |
+| `AI_ENABLED` | `1` | `0` yapınca AI uçları ve arayüzü kapanır; site normal çalışır |
+| `AI_PARSE_CACHE_MINUTES` | `10` | Doğal dil araması önbelleği (dakika) |
+| `AI_EXPLAIN_CACHE_HOURS` | `24` | Telefon yorumu önbelleği (saat) |
+| `AI_RATE_LIMIT_PER_10MIN` | `30` | IP başına 10 dakikada AI isteği sınırı |
+| `AI_USAGE_FILE` | `data/ai-usage.json` | Günlük istek/token sayacı (`.gitignore` dışında) |
+
+Anahtar yoksa veya tüm modeller yanıt veremezse arayüz anlaşılır bir Türkçe mesaj gösterir ve normal arama formu kullanılmaya devam eder. AI hiçbir zaman puanlama sonuçlarını değiştirmez; yalnızca mevcut puanları ve kaynak verileri yorumlar.
+
 Katalog önbelleği (`data/` klasörü) depoya dâhil olarak gelir; bu sayede çoğu arama saniyeler içinde sonuçlanır. Yine de her aramada:
 - marka listeleri 12 saatten eskiyse GSMArena'dan yenilenir,
 - fiyatı 12 saatten eski modellerin fiyatı Akakçe'den canlı kontrol edilir,
@@ -48,6 +69,9 @@ Betik kesintiden sonra kaldığı yerden devam eder; taze kayıtları atlar.
 - **Karşılaştırma**: 3 telefona kadar seçip yan yana karşılaştırma; ilk üçü tek tıkla kıyaslama.
 - **Ortak menü**: Masaüstünde sekmeler, mobilde açılır menü; **Bütçeye Göre Telefon**, **Katlanabilir**, **Modeller & Anketler**, **Efsaneler**, **Marka Hikayeleri**, **Özellik Rehberi**, **Nasıl Çalışır?** ve **Kaynaklar** bağlantıları her sayfada.
 - **Modeller & Anketler (`modeller.html`)**: 2020 ve sonrasında duyurulan tüm telefon modelleri (marka listeleri + telefon kayıtlarından derlenir); arama, marka/yıl filtresi, fiyat/tarih sıralaması, sayfalama ve model detay modalı. Ayrıca 21 topluluk anketi: en iyi telefon, en iyi fotoğraf/video çeken telefon, pil, oyun, katlanabilir, fiyat/performans, tasarım, yazılım, ekran, şarj, iPhone vs Android ve düellolar. **Telefon modeli seçilen tüm anketlerde (13 anket) arama sistemi vardır**: model adı/marka/yıl yazıp 2020+ katalogdan seçim yapılır; katlanabilir anketi yalnızca katlanabilirleri arar. **En efsane telefon hangisiydi?** anketi ise 2010'dan beri tüm telefonları (2020–2026 katalog + 2010–2019 modeller + 2010–2015 ikonik modeller; toplam ~1.480 model) arar. Katalog açılışta ve 10 dakikada bir internetten canlı tazelenir; yeni keşfedilen modellerde duyuru tarihi henüz bilinmiyorsa GSMArena model kimliğinden tahmin edilir, ürün sayfası açıldığında kesin tarih ve özellikler canlı çekilir. Marka, arayüz, iPhone vs Android ve ikili düellolar gibi tercih anketleri sabit seçenekli kalır. Oylar sunucuda `data/polls.json` içinde saklanır; kullanıcı oyunu değiştirebilir.
+- **Yapay zekâ ile doğal dil araması (`index.html`)**: İhtiyacını kendi cümlelerinle yaz (ör. “45 bin liraya kadar kamerası ve bataryası iyi bir telefon”). AI yalnızca bütçe, marka, katlanabilir, profil ve öncelik ağırlıklarına çevirir; anladığı kriterler önizleme çiplerinde gösterilir ve mevcut forma işlenir. **Sonuçları Göster**'e bastığında normal canlı GSMArena + Akakçe taraması çalışır; kriterleri formdan düzenleyebilir veya vazgeçebilirsin. AI kapalıysa/yanıt veremezse normal arama formu kullanılabilir.
+- **Yapay zekâ yorumu (`sonuclar.html` ve detay modalı)**: Sonuçların ilk 3'ü için isteğe bağlı olarak kısa Türkçe değerlendirme, artılar ve dikkat edilecekler üretilir; her telefonun detay modalında tek tek yorum alınabilir. Yorum yalnızca sayfadaki puanlar, özellik özetleri ve gerekçelere dayanır; yeni özellik uydurmaması için bağlam sunucuda temizlenir ve yalnızca izin verilen alanlar modele gider.
+- **Yapay zekâ asistanı (`modeller.html#asistan`)**: GSMArena özellikleri, Akakçe fiyatları, marka hikâyeleri ve topluluk anketlerine dayalı sohbet. Yalnızca **okuma** yapan araçlarla (`search_phones`, `get_phone_detail`, `compare_phones`, `list_brands`, `get_brand_story`, `get_poll_results`) katalogdan yanıtlar; en fazla 3 araç turu yapar, oy kaydetmez, hiçbir veriyi değiştirmez. Yanıtlarda telefon çipleri tıklanarak model detayı açılır; sohbet geçmişi en fazla 8 mesajla sınırlıdır.
 - **Katlanabilir telefonlar (`katlanabilir.html`)**: Bütçeye göre telefon formunun katlanabilirlere özel hâli. Fold, Flip, Razr, Magic V, Mate X, Find N, Mix Fold, OnePlus Open, X Fold gibi modeller isimlerinden otomatik ayırt edilir; `foldable=1` parametresiyle aynı canlı tarama, puanlama ve sonuç ekranı kullanılır. Sonuç sayfasında katlanabilir filtresi çip olarak görünür ve “Aramayı Değiştir” katlanabilir formuna döner.
 - **Efsaneler (`efsaneler.html`)**: Telefonlarla ilgili 63 efsane, marka kavgası ve tartışma; arama, kategori ve sonuç etiketi filtreleriyle. Her kartta kısa cevap, detaylı açıklama, pratik tavsiye ve dayanak bulunur.
 - **Marka Hikayeleri (`markalar.html`)**: Katalogdaki tüm markalar + sektörden çekilmiş tarihi markalar dahil 53 markanın kuruluş, yükseliş ve düşüş hikayesi. Aktif / sınırlı-niş / sektörden çekildi durum filtresi ve arama.
@@ -103,7 +127,13 @@ Her iki site de kısa süreli yoğun trafikte `429` döndürebilir. Bu yüzden:
 | `GET /api/models?since=2020` | 2020 ve sonrası tüm telefon modelleri; `?since=2010` efsane telefon anketi için 2010'dan itibaren tüm modelleri döndürür. Yanıt `live` alanında arka plan canlı yenileme durumunu taşır; `?refresh=1` (veya `?brand=samsung`) anında canlı tazeleme başlatır |
 | `GET /api/polls` | Anket tanımları ve oy sayıları |
 | `POST /api/polls/:id/vote` | `{ "optionId": "...", "previousOptionId": "..." }` ile oy ver / oyu değiştir; `en-efsane-telefon` anketinde seçenek `model:<telefon-id>` biçimindedir |
+| `GET /api/ai/status` | AI etkin mi, model listesi ve hız sınırı (anahtar asla döndürülmez) |
+| `POST /api/ai/parse` | `{ "query": "..." }` → doğrulanmış `{ criteria: { min, max, brands, foldable, profile, weights }, interpretation, model, source }` |
+| `POST /api/ai/explain` | `{ "phones": [...], "criteria": {...} }` → en fazla 3 telefon için `{ summaries: [{ id, summary, pros, cons }], model, source }` |
+| `POST /api/ai/chat` | `{ "messages": [{ "role": "user", "content": "..." }] }` → `{ answer, model, toolsUsed, phones }` |
 | `GET /api/health` | Sağlık kontrolü |
+
+AI uçları gövde boyutu (parse/chat 24 KB, explain 64 KB), IP başına istek sınırı ve sunucu tarafı önbellekle korunur; tüm AI hataları Türkçe mesaj ve `fallback: true` döndürür. Girdi metni en fazla 500 karakter, sohbet geçmişi en fazla 8 mesajdır; model yanıtı JSON doğrulamasından geçmeden kullanılmaz.
 
 `w` parametresi öncelik ağırlıklarının JSON'udur. `&foldable=1` yalnızca katlanabilir modelleri döndürür. Geliştirme için `&live=0` canlı taramayı kapatır (yalnızca önbellek).
 
@@ -120,6 +150,9 @@ lib/
   foldables.js          Katlanabilir model adı tespiti ve türü (book / flip / tri)
   models.js             2020+ model kataloğu (marka listeleri + telefon kayıtları)
   polls.js              Anket tanımları, oy sayımı ve data/polls.json kalıcılığı
+  env.js                .env yükleyici (mevcut ortam değişkenlerini ezmez)
+  ai.js                 OpenRouter istemcisi: model/429 yedeği, doğrulama, önbellek, hız sınırı, parse/explain/chat
+  ai-tools.js           Asistanın salt-okuma araçları (arama, detay, karşılaştırma, marka, anket)
   features.js           Ham özelliklerden sayısal metrikler ve özetler
   scoring.js            Profiller, öncelikler, puanlama, gerekçe/uyarı üretimi
   store.js              Disk önbelleği, listeler, fiyat ve detay getirme
@@ -140,15 +173,16 @@ public/
   efsaneler.js          Efsane verisi + arama/filtre mantığı (Node testlerinde de yüklenir)
   markalar.js           Marka hikayeleri verisi + arama/filtre mantığı
   sozluk.js             Özellik terimleri verisi + arama/filtre mantığı
-  modeller.js           Model kataloğu arayüzü + anket oylama arayüzü
+  modeller.js           Model kataloğu + anket oylama + yapay zekâ asistanı arayüzü
   weights.js            Yüzde ağırlık modeli (toplam daima %100; tarayıcı + Node testleri)
   favicon.svg
+.env.example            AI ortam değişkenleri şablonu
 data/                   Çalışma zamanı önbelleği (lists/, phones/)
 ```
 
 Kısayol yolları: `/sonuclar` → `sonuclar.html`, `/katlanabilir` → `katlanabilir.html`, `/efsaneler` → `efsaneler.html`, `/markalar` → `markalar.html`, `/sozluk` ve `/ozellik-rehberi` → `sozluk.html`, `/modeller` ve `/anketler` → `modeller.html`. Anket oyları çalışma zamanında `data/polls.json` dosyasına yazılır (`.gitignore` dışında tutulur).
 
-Ağ gerektirmeyen doğrulama testleri için: `npm test` (model eşleştirme, özellik çıkarımı, puanlama, yüzde ağırlık modeli, efsane verisi/arama, katlanabilir tespiti, marka hikayeleri, özellik rehberi verisi, 2020+ model kataloğu, anket oy mantığı ve tüm sayfalarda menü-ikon bütünlüğünü sınar).
+Ağ gerektirmeyen doğrulama testleri için: `npm test` (model eşleştirme, özellik çıkarımı, puanlama, yüzde ağırlık modeli, efsane verisi/arama, katlanabilir tespiti, marka hikayeleri, özellik rehberi verisi, 2020+ model kataloğu, anket oy mantığı, tüm sayfalarda menü-ikon bütünlüğü ve sahte `fetch` ile AI katmanı — JSON doğrulama, model/429 yedeği, önbellek, salt-okuma araç döngüsü ve Türkçe hata yanıtları — sınanır).
 
 ## Notlar ve sınırlar
 
@@ -157,3 +191,5 @@ Ağ gerektirmeyen doğrulama testleri için: `npm test` (model eşleştirme, öz
 - GSMArena sayfa yapısı değişirse `lib/gsmarena.js` içindeki seçicilerin güncellenmesi gerekebilir; ayrıştırma `data-spec` alan adlarına ve bölüm başlıklarına dayanır.
 - Çipset puanları kural tabanlıdır (gerçek AnTuTu/GeekBench sonuçları bilgi amaçlı ayrıca gösterilir); yeni çipler çıktıkça `lib/features.js` tabloları güncellenebilir.
 - `data/` klasörünü silmek siteyi bozmaz; ilk aramada katalog canlı olarak yeniden doldurulur (biraz daha uzun sürer).
+- Ücretsiz AI modelleri yoğunlukta 429 döndürebilir; istek sırayla yedek modellere geçer, yine olmazsa arayüz normal aramaya yönlendirir. AI yorumları ve asistan yanıtları bilgilendirme amaçlıdır, hata yapabilir; satın alma öncesi GSMArena/Akakçe verilerini doğrula.
+- AI kullanım sayacı `data/ai-usage.json` içinde yalnızca tarih, model ve token sayılarını tutar; anahtar ve sohbet içerikleri kaydedilmez. `.env` ve bu dosya `.gitignore` dışındadır.

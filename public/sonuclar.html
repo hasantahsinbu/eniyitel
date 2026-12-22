@@ -143,6 +143,23 @@
     <div class="container">
       <p class="results-sub" id="results-sub"></p>
 
+      <!-- YAPAY ZEKÂ YORUMU -->
+      <div class="ai-explain-panel hidden" id="ai-explain-panel">
+        <div class="ai-explain-head">
+          <div>
+            <span class="ai-badge"><svg class="ic"><use href="#i-spark"/></svg> Yapay zekâ yorumu</span>
+            <h3>En iyi eşleşmeler neden öne çıktı?</h3>
+            <p>İlk 3 telefon için GSMArena özellikleri, Akakçe fiyatı ve uyum puanlarına dayalı kısa Türkçe değerlendirme. İsteğe bağlıdır; sonuçları değiştirmez.</p>
+          </div>
+          <button type="button" class="btn-primary btn-sm" id="ai-explain-btn">
+            <svg class="ic"><use href="#i-spark"/></svg>
+            <span class="btn-label">Yorumu Oluştur</span>
+          </button>
+        </div>
+        <div class="ai-explain-body hidden" id="ai-explain-body"></div>
+        <p class="ai-source-note hidden" id="ai-explain-note">AI yorumu; yalnızca bu sayfadaki puanlar ve kaynak veriler kullanılarak üretildi. Teknik özellikler GSMArena, fiyatlar Akakçe kaynaklıdır.</p>
+      </div>
+
       <div id="podium" class="podium"></div>
 
       <div id="empty-state" class="empty hidden">

@@ -180,6 +180,41 @@
     </div>
   </section>
 
+  <!-- YAPAY ZEKÂ ASİSTANI -->
+  <section id="asistan" class="myths-browser ai-chat-section">
+    <div class="container">
+      <div class="section-head center models-head">
+        <div class="eyebrow small">Yapay zekâ asistanı</div>
+        <h2>Telefonlar hakkında sor, katalogdan yanıtlasın</h2>
+        <p>GSMArena özellikleri, Akakçe fiyatları, marka hikâyeleri ve topluluk anketlerine dayanarak yanıt verir. Kişisel veri paylaşma; yanıtlar bilgilendirme amaçlıdır ve hata yapabilir.</p>
+      </div>
+      <div class="ai-chat-card" id="ai-chat-card">
+        <div class="ai-chat-top">
+          <div class="ai-chat-title">
+            <span class="ai-badge"><svg class="ic"><use href="#i-spark"/></svg> Asistan</span>
+            <span class="ai-chat-model" id="ai-chat-model"></span>
+          </div>
+          <button type="button" class="link-btn hidden" id="ai-chat-reset">Sohbeti temizle</button>
+        </div>
+        <div class="ai-chat-log" id="ai-chat-log" aria-live="polite"></div>
+        <div class="ai-chat-examples" id="ai-chat-examples" aria-label="Örnek sorular">
+          <button type="button" class="ai-example" data-ai-prompt="40 bin lira altında kamerası en iyi telefon hangisi?">40 bin ₺ altı en iyi kamera</button>
+          <button type="button" class="ai-example" data-ai-prompt="Samsung Galaxy S26 Ultra ile iPhone 18 Pro Max'i karşılaştırır mısın?">İki amiral gemisini karşılaştır</button>
+          <button type="button" class="ai-example" data-ai-prompt="Ankette en iyi telefon hangisi seçilmiş?">Anket sonuçları ne diyor?</button>
+          <button type="button" class="ai-example" data-ai-prompt="Nokia'nın kısa bir tarihini anlatır mısın?">Nokia'nın tarihi</button>
+        </div>
+        <form class="ai-chat-form" id="ai-chat-form" autocomplete="off">
+          <textarea id="ai-chat-input" rows="1" maxlength="500" placeholder="Örn. 40 bin liraya kadar kamerası iyi, bataryası uzun giden bir telefon önerir misin?" aria-label="Asistana mesaj yaz"></textarea>
+          <button type="submit" class="btn-primary btn-sm" id="ai-chat-send">
+            <svg class="ic"><use href="#i-spark"/></svg>
+            <span class="btn-label">Gönder</span>
+          </button>
+        </form>
+        <p class="ai-chat-note"><svg class="ic"><use href="#i-info"/></svg> Yanıtlar GSMArena + Akakçe + site verileri kullanılarak üretilir. AI hata yapabilir; satın almadan önce özellik ve fiyatları doğrula. Asistan yalnızca okuma yapar; oy kaydetmez.</p>
+      </div>
+    </div>
+  </section>
+
   <section class="myths-note-section">
     <div class="container">
       <div class="source-panel myth-note-panel">

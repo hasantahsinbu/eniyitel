@@ -50,20 +50,27 @@
     pendingPolls: new Set(),
     liveTimer: null,
     modelsSig: null,
+    chat: { messages: [], history: [], busy: false },
+    chatAvailable: false,
   };
+
+  const CHAT_WELCOME = 'Merhaba! Telefon modelleri, teknik özellikler, fiyatlar, karşılaştırmalar, marka tarihi ve anket sonuçları hakkında sorabilirsin. Örneğin: “40 bin lira altında kamerası iyi bir telefon önerir misin?”';
 
   /* ------------------------------ başlatma ------------------------------ */
   async function init() {
     bindModelEvents();
     bindPollEvents();
     bindModalEvents();
+    bindChatEvents();
     const yearEl = $('#footer-year');
     if (yearEl) yearEl.textContent = String(new Date().getFullYear());
 
-    const [modelsData, pollsData] = await Promise.all([
+    const [modelsData, pollsData, aiStatus] = await Promise.all([
       fetchJson('/api/models'),
       fetchJson('/api/polls'),
+      fetchJson('/api/ai/status'),
     ]);
+    initAiChat(aiStatus);
 
     if (modelsData && Array.isArray(modelsData.models)) {
       applyModelsPayload(modelsData, { fromLive: false });
@@ -742,6 +749,180 @@
       updatePollCard(poll);
       toast('Oy kaydedilemedi: ' + (err.message || 'bağlantı hatası'));
     }
+  }
+
+  /* ------------------------------ yapay zekâ asistanı ------------------------------ */
+  function fmtChatText(s) {
+    return esc(s)
+      .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+      .replace(/^#{1,3}\s*(.+)$/gm, '<b>$1</b>')
+      .replace(/^\s*[-*]\s+/gm, '• ')
+      .replace(/\r?\n/g, '<br>');
+  }
+
+  function initAiChat(status) {
+    state.chatAvailable = !!status?.enabled;
+    const modelEl = $('#ai-chat-model');
+    if (modelEl) {
+      modelEl.textContent = state.chatAvailable
+        ? (status.models?.length > 1 ? 'Ücretsiz modeller · yedekli' : `Ücretsiz model${status.model ? ' · ' + status.model : ''}`)
+        : 'Şu an kapalı';
+    }
+    if (!state.chatAvailable) {
+      const log = $('#ai-chat-log');
+      if (log) {
+        log.innerHTML = `<div class="ai-chat-msg assistant error">
+          <div class="ai-chat-avatar">${icon('warn')}</div>
+          <div class="ai-chat-bubble"><div class="ai-error">${icon('warn')}<span>Yapay zekâ asistanı şu an kullanılamıyor. Model listesi, anketler ve diğer sayfalar çalışmaya devam ediyor.</span></div></div>
+        </div>`;
+      }
+    } else {
+      renderChat();
+    }
+    updateChatControls();
+  }
+
+  function updateChatControls() {
+    const disabled = state.chat.busy || !state.chatAvailable;
+    const send = $('#ai-chat-send');
+    const input = $('#ai-chat-input');
+    const reset = $('#ai-chat-reset');
+    if (send) send.disabled = disabled;
+    if (input) input.disabled = disabled;
+    reset?.classList.toggle('hidden', state.chat.busy || !state.chat.messages.length);
+  }
+
+  function renderChat() {
+    const log = $('#ai-chat-log');
+    if (!log) return;
+    const parts = [];
+    if (state.chatAvailable) {
+      parts.push(`<div class="ai-chat-msg assistant welcome">
+        <div class="ai-chat-avatar">${icon('spark')}</div>
+        <div class="ai-chat-bubble">${fmtChatText(CHAT_WELCOME)}</div>
+      </div>`);
+    }
+    for (const m of state.chat.messages) {
+      if (m.role === 'user') {
+        parts.push(`<div class="ai-chat-msg user"><div class="ai-chat-bubble">${esc(m.content).replace(/\n/g, '<br>')}</div></div>`);
+        continue;
+      }
+      if (m.error) {
+        parts.push(`<div class="ai-chat-msg assistant error">
+          <div class="ai-chat-avatar">${icon('warn')}</div>
+          <div class="ai-chat-bubble"><div class="ai-error">${icon('warn')}<span>${esc(m.content)}</span></div></div>
+        </div>`);
+        continue;
+      }
+      const phones = Array.isArray(m.phones) && m.phones.length
+        ? `<div class="ai-chat-phones">${m.phones.map((p) => `<button type="button" class="ai-phone-chip" data-chat-phone="${esc(p.id)}">${icon('display')} ${esc(p.name)}${p.price ? ` · ${tl(p.price)}` : ''}</button>`).join('')}</div>`
+        : '';
+      const meta = m.used
+        ? `<div class="ai-chat-meta">${icon('globe')} GSMArena + Akakçe verilerine dayanır${m.model ? ` · ${esc(m.model)}` : ''}</div>`
+        : '';
+      parts.push(`<div class="ai-chat-msg assistant">
+        <div class="ai-chat-avatar">${icon('spark')}</div>
+        <div class="ai-chat-bubble">${fmtChatText(m.content)}${phones}${meta}</div>
+      </div>`);
+    }
+    if (state.chat.busy) {
+      parts.push(`<div class="ai-chat-msg assistant thinking">
+        <div class="ai-chat-avatar">${icon('spark')}</div>
+        <div class="ai-chat-bubble"><span class="ai-spinner"></span> Katalog ve kaynaklar kontrol ediliyor…</div>
+      </div>`);
+    }
+    log.innerHTML = parts.join('');
+    log.scrollTop = log.scrollHeight;
+  }
+
+  async function sendChatMessage(raw) {
+    const text = String(raw ?? '').trim().slice(0, 500);
+    if (!text || state.chat.busy) return;
+    if (!state.chatAvailable) {
+      toast('Yapay zekâ asistanı şu an kullanılamıyor.');
+      return;
+    }
+    const input = $('#ai-chat-input');
+    state.chat.busy = true;
+    state.chat.messages.push({ role: 'user', content: text });
+    state.chat.history.push({ role: 'user', content: text });
+    if (state.chat.history.length > 8) state.chat.history = state.chat.history.slice(-8);
+    if (input) {
+      input.value = '';
+      input.style.height = 'auto';
+    }
+    renderChat();
+    updateChatControls();
+    try {
+      const res = await fetch('/api/ai/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ messages: state.chat.history.slice(-8) }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.answer) throw new Error(data?.error || 'Asistan şu an yanıt veremiyor. Biraz sonra tekrar dene.');
+      state.chat.history.push({ role: 'assistant', content: data.answer });
+      if (state.chat.history.length > 8) state.chat.history = state.chat.history.slice(-8);
+      state.chat.messages.push({
+        role: 'assistant',
+        content: data.answer,
+        phones: Array.isArray(data.phones) ? data.phones : [],
+        model: data.model || null,
+        used: Array.isArray(data.toolsUsed) && data.toolsUsed.length > 0,
+      });
+    } catch (err) {
+      console.error('[ai-chat]', err);
+      // Başarısız turu API geçmişinden çıkar; kullanıcının mesajı ekranda kalır
+      const last = state.chat.history[state.chat.history.length - 1];
+      if (last && last.role === 'user' && last.content === text) state.chat.history.pop();
+      state.chat.messages.push({ role: 'assistant', content: err.message || 'Bağlantı hatası. Biraz sonra tekrar dene.', error: true });
+    } finally {
+      state.chat.busy = false;
+      renderChat();
+      updateChatControls();
+      const log = $('#ai-chat-log');
+      if (log) log.scrollTop = log.scrollHeight;
+    }
+  }
+
+  function bindChatEvents() {
+    const form = $('#ai-chat-form');
+    const input = $('#ai-chat-input');
+    form?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      sendChatMessage(input?.value);
+    });
+    input?.addEventListener('input', () => {
+      input.style.height = 'auto';
+      input.style.height = Math.min(input.scrollHeight, 150) + 'px';
+    });
+    input?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendChatMessage(input.value);
+      }
+    });
+    $('#ai-chat-examples')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-ai-prompt]');
+      if (!btn) return;
+      const prompt = btn.dataset.aiPrompt || '';
+      if (input) {
+        input.value = prompt;
+        input.focus();
+      }
+      sendChatMessage(prompt);
+    });
+    $('#ai-chat-reset')?.addEventListener('click', () => {
+      if (state.chat.busy) return;
+      state.chat.messages = [];
+      state.chat.history = [];
+      renderChat();
+      updateChatControls();
+    });
+    $('#ai-chat-log')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-chat-phone]');
+      if (btn) openModelDetail(btn.dataset.chatPhone);
+    });
   }
 
   function bindPollEvents() {
