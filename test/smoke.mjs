@@ -9,6 +9,9 @@ import { matchOffers, parseVariant, priceQueries } from '../lib/akakce.js';
 import { parseAkakceSearch } from '../lib/akakce.js';
 import { chipsetScore, analyzeBattery, analyzeSoftware, analyzeCamera } from '../lib/features.js';
 import { scorePool, resolveWeights, PROFILES } from '../lib/scoring.js';
+import { isFoldableName, foldableType } from '../lib/foldables.js';
+import { parseCriteria } from '../lib/pipeline.js';
+import { BRANDS } from '../lib/config.js';
 
 // Tarayıcıdaki yüzde ağırlık modelini (public/weights.js) Node içinde yükle
 const wmSandbox = {};
@@ -313,6 +316,200 @@ test('silme, ekleme, kaydırma, yazma karışık işlemlerde de toplam her adım
 test('API ağırlıkları yüzde olarak kabul eder (0–100)', () => {
   assert.deepEqual(resolveWeights({ camera: 30, performance: 50, battery: 20 }), { camera: 30, performance: 50, battery: 20 });
   assert.equal(resolveWeights({ camera: 500 }).camera, 100);
+});
+
+console.log('\nEfsaneler & menü');
+const mythSandbox = { window: {} };
+vm.runInNewContext(fs.readFileSync(new URL('../public/efsaneler.js', import.meta.url), 'utf8'), mythSandbox);
+const ED = mythSandbox.window.EfsanelerData;
+const htmlFiles = ['index.html', 'sonuclar.html', 'efsaneler.html', 'katlanabilir.html', 'markalar.html', 'sozluk.html'].map((name) => ({
+  name,
+  html: fs.readFileSync(new URL('../public/' + name, import.meta.url), 'utf8'),
+}));
+
+test('efsane verisi bütünlüklü: benzersiz kimlik, geçerli kategori/sonuç, zorunlu alanlar', () => {
+  assert.ok(ED && Array.isArray(ED.MYTHS), 'EfsanelerData yüklenemedi');
+  assert.ok(ED.MYTHS.length >= 40, `beklenen en az 40 efsane, bulunan ${ED.MYTHS.length}`);
+  const ids = new Set();
+  const catKeys = new Set(ED.CATEGORIES.map((c) => c.key));
+  for (const m of ED.MYTHS) {
+    assert.ok(m.id && !ids.has(m.id), `kimlik benzersiz değil: ${m.id}`);
+    ids.add(m.id);
+    assert.ok(catKeys.has(m.category), `geçersiz kategori: ${m.id} → ${m.category}`);
+    assert.ok(ED.VERDICTS[m.verdict], `geçersiz sonuç: ${m.id} → ${m.verdict}`);
+    for (const field of ['question', 'short', 'detail', 'tip', 'basis']) {
+      assert.ok(typeof m[field] === 'string' && m[field].trim().length > 10, `${m.id}: ${field} eksik`);
+    }
+    assert.ok(Array.isArray(m.tags) && m.tags.length >= 1, `${m.id}: etiket yok`);
+  }
+  for (const c of ED.CATEGORIES) {
+    if (c.key === 'all') continue;
+    const n = ED.MYTHS.filter((m) => m.category === c.key).length;
+    assert.ok(n >= 4, `${c.name} kategorisinde yeterli içerik yok (${n})`);
+  }
+  for (const v of Object.keys(ED.VERDICTS)) {
+    assert.ok(ED.MYTHS.some((m) => m.verdict === v), `${v} etiketli efsane yok`);
+  }
+});
+
+test('efsane araması aksan duyarsız ve çok kelimeli çalışır; kategori/sonuç birlikte süzülür', () => {
+  const sarj = ED.filterMyths(ED.MYTHS, { query: 'sarj' });
+  assert.ok(sarj.length >= 5, 'şarj araması yeterli sonuç döndürmedi');
+  assert.ok(sarj.some((m) => /şarj|Şarj/.test(m.question + m.short + m.detail)));
+  const gece = ED.filterMyths(ED.MYTHS, { query: 'gece sarj' });
+  assert.ok(gece.some((m) => m.id === 'gece-sarj'));
+  const pilEfsane = ED.filterMyths(ED.MYTHS, { category: 'pil', verdict: 'efsane' });
+  assert.ok(pilEfsane.length >= 3 && pilEfsane.every((m) => m.category === 'pil' && m.verdict === 'efsane'));
+  assert.equal(ED.filterMyths(ED.MYTHS, { query: 'kesinlikle-olmayan-kelime-xyz' }).length, 0);
+});
+
+test('kritik telefon tartışmaları ve efsaneler kütüphanede var', () => {
+  const find = (q) => ED.filterMyths(ED.MYTHS, { query: q }).map((m) => m.id);
+  assert.ok(find('gece şarj').includes('gece-sarj'));
+  assert.ok(find('megapiksel').includes('megapiksel'));
+  assert.ok(find('5g sağlık').includes('5g-saglik'));
+  assert.ok(find('ip68').includes('ip68'));
+  assert.ok(find('iphone android').includes('iphone-android'));
+  assert.ok(find('xiaomi çin').includes('cin-casusluk'));
+  assert.ok(find('güncelleme yavaş').includes('guncelleme-yavaslatir'));
+  assert.ok(find('pirinç').includes('pirinc'));
+});
+
+console.log('\nKatlanabilir telefon tespiti');
+test('katlanabilir model adları tanınır; normal telefonlar karışmaz', () => {
+  const foldables = [
+    ['Samsung Galaxy Z Fold8 Ultra 5G', 'book'],
+    ['Samsung Galaxy Z Flip8 5G', 'flip'],
+    ['Samsung Galaxy Z TriFold 5G', 'tri'],
+    ['Google Pixel 11 Pro Fold', 'book'],
+    ['Motorola Razr 60', 'flip'],
+    ['Motorola Razr Fold 5G', 'book'],
+    ['Honor Magic V6 5G', 'book'],
+    ['Honor Magic V Flip 2 5G', 'flip'],
+    ['Huawei Mate XT 2 Ultimate 5G', 'tri'],
+    ['Huawei Mate X7 5G', 'book'],
+    ['Xiaomi Mix Flip 2 5G', 'flip'],
+    ['Oppo Find N6 5G', 'book'],
+    ['OnePlus Open', 'book'],
+    ['vivo X Fold6 5G', 'book'],
+    ['Tecno Phantom V Fold2', 'book'],
+    ['Infinix Zero Flip', 'flip'],
+    ['Apple iPhone Duo Fold', 'book'],
+  ];
+  for (const [name, type] of foldables) {
+    assert.equal(isFoldableName(name), true, `katlanabilir sayılmalı: ${name}`);
+    assert.equal(foldableType(name), type, `tür yanlış: ${name}`);
+  }
+  for (const name of ['Samsung Galaxy S26 Ultra', 'Apple iPhone 18 Pro', 'Xiaomi Redmi Note 15', 'Honor 600 5G', 'Google Pixel 10 Pro']) {
+    assert.equal(isFoldableName(name), false, `normal telefon sayılmamalı: ${name}`);
+  }
+  assert.equal(parseCriteria({ foldable: '1' }).foldable, true);
+  assert.equal(parseCriteria({ foldable: 'true' }).foldable, true);
+  assert.equal(parseCriteria({}).foldable, false);
+  const html = htmlFiles.find((f) => f.name === 'katlanabilir.html').html;
+  assert.ok(html.includes('data-page="foldable"') && html.includes('id="finder-form"') && html.includes('id="priority-grid"'));
+  const app = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.ok(app.includes("params.set('foldable', '1')") && app.includes("params.get('foldable')"));
+});
+
+console.log('\nMarka hikayeleri & özellik rehberi');
+const brandSandbox = { window: {} };
+vm.runInNewContext(fs.readFileSync(new URL('../public/markalar.js', import.meta.url), 'utf8'), brandSandbox);
+const MD = brandSandbox.window.MarkalarData;
+const termSandbox = { window: {} };
+vm.runInNewContext(fs.readFileSync(new URL('../public/sozluk.js', import.meta.url), 'utf8'), termSandbox);
+const SD = termSandbox.window.SozlukData;
+
+test('marka hikayeleri bütünlüklü: katalogdaki tüm markalar + sektörden çekilenler var', () => {
+  assert.ok(MD && Array.isArray(MD.BRANDS), 'MarkalarData yüklenemedi');
+  assert.ok(MD.BRANDS.length >= 45, `beklenen en az 45 marka, bulunan ${MD.BRANDS.length}`);
+  const ids = new Set();
+  const statusKeys = new Set(MD.STATUSES.map((s) => s.key));
+  for (const b of MD.BRANDS) {
+    assert.ok(b.id && !ids.has(b.id), `marka kimliği benzersiz değil: ${b.id}`);
+    ids.add(b.id);
+    assert.ok(statusKeys.has(b.status), `geçersiz durum: ${b.id} → ${b.status}`);
+    for (const field of ['name', 'country', 'founded', 'short', 'story', 'legacy']) {
+      const minLen = ['name', 'country', 'founded'].includes(field) ? 2 : 5;
+      assert.ok(typeof b[field] === 'string' && b[field].trim().length >= minLen, `${b.id}: ${field} eksik`);
+    }
+    assert.ok(Array.isArray(b.models) && b.models.length >= 1, `${b.id}: model listesi yok`);
+  }
+  for (const brand of BRANDS) assert.ok(ids.has(brand.slug), `katalog markası eksik: ${brand.slug}`);
+  for (const id of ['nokia', 'blackberry', 'lg', 'htc', 'siemens', 'sony-ericsson', 'palm', 'microsoft']) {
+    assert.ok(ids.has(id), `tarihi marka eksik: ${id}`);
+  }
+  assert.ok(MD.STATUSES.some((s) => s.key === 'withdrawn') && MD.BRANDS.filter((b) => b.status === 'withdrawn').length >= 10);
+});
+
+test('marka araması ve durum filtresi çalışır', () => {
+  const withdrawn = MD.filterBrands(MD.BRANDS, { status: 'withdrawn' });
+  assert.ok(withdrawn.length >= 10 && withdrawn.every((b) => b.status === 'withdrawn'));
+  assert.ok(withdrawn.some((b) => b.id === 'lg') && withdrawn.some((b) => b.id === 'blackberry'));
+  assert.ok(MD.filterBrands(MD.BRANDS, { query: 'nokia' }).some((b) => b.id === 'nokia'));
+  assert.ok(MD.filterBrands(MD.BRANDS, { query: 'samsung' }).some((b) => b.id === 'samsung'));
+  assert.equal(MD.filterBrands(MD.BRANDS, { query: 'olmayan-marka-xyz' }).length, 0);
+  const html = htmlFiles.find((f) => f.name === 'markalar.html').html;
+  assert.ok(html.includes('id="brand-grid"') && html.includes('src="/markalar.js"'));
+});
+
+test('özellik rehberi bütünlüklü: terimler, kategoriler ve arama çalışır', () => {
+  assert.ok(SD && Array.isArray(SD.TERMS), 'SozlukData yüklenemedi');
+  assert.ok(SD.TERMS.length >= 55, `beklenen en az 55 terim, bulunan ${SD.TERMS.length}`);
+  const ids = new Set();
+  const catKeys = new Set(SD.CATEGORIES.map((c) => c.key));
+  for (const t of SD.TERMS) {
+    assert.ok(t.id && !ids.has(t.id), `terim kimliği benzersiz değil: ${t.id}`);
+    ids.add(t.id);
+    assert.ok(catKeys.has(t.category), `geçersiz kategori: ${t.id} → ${t.category}`);
+    for (const field of ['term', 'short', 'detail', 'tip', 'example']) {
+      const minLen = field === 'term' ? 2 : 5;
+      assert.ok(typeof t[field] === 'string' && t[field].trim().length >= minLen, `${t.id}: ${field} eksik`);
+    }
+    assert.ok(Array.isArray(t.tags) && t.tags.length >= 1, `${t.id}: etiket yok`);
+  }
+  for (const c of SD.CATEGORIES) {
+    if (c.key === 'all') continue;
+    assert.ok(SD.TERMS.filter((t) => t.category === c.key).length >= 4, `${c.name} kategorisinde yeterli terim yok`);
+  }
+  for (const id of ['oled', 'yenileme-hizi', 'parlaklik-nit', 'cipset', 'ram', 'ufs', 'mp', 'ois', 'mah', 'sarj-watt', '5g', 'nfc', 'ip', 'android']) {
+    assert.ok(ids.has(id), `kritik terim eksik: ${id}`);
+  }
+  const sarj = SD.filterTerms(SD.TERMS, { query: 'sarj' });
+  assert.ok(sarj.length >= 5 && sarj.some((t) => /şarj|Şarj/.test(t.term + t.short + t.detail)));
+  const ekran = SD.filterTerms(SD.TERMS, { category: 'ekran' });
+  assert.ok(ekran.length >= 8 && ekran.every((t) => t.category === 'ekran'));
+  assert.equal(SD.filterTerms(SD.TERMS, { query: 'olmayan-terim-xyz' }).length, 0);
+  const html = htmlFiles.find((f) => f.name === 'sozluk.html').html;
+  assert.ok(html.includes('id="term-grid"') && html.includes('src="/sozluk.js"'));
+});
+
+test('tüm sayfalarda ortak menü, yeni sekmeler ve mobil menü düğmesi var', () => {
+  for (const { name, html } of htmlFiles) {
+    assert.ok(html.includes('id="site-nav"'), `${name}: site-nav yok`);
+    assert.ok(html.includes('id="nav-toggle"'), `${name}: nav-toggle yok`);
+    assert.ok(html.includes('Bütçeye Göre Telefon'), `${name}: bütçe sekmesi yok`);
+    assert.ok(html.includes('katlanabilir.html'), `${name}: Katlanabilir bağlantısı yok`);
+    assert.ok(html.includes('efsaneler.html'), `${name}: Efsaneler bağlantısı yok`);
+    assert.ok(html.includes('markalar.html'), `${name}: Marka Hikayeleri bağlantısı yok`);
+    assert.ok(html.includes('sozluk.html'), `${name}: Özellik Rehberi bağlantısı yok`);
+    assert.ok(html.includes('src="/menu.js"'), `${name}: menu.js yüklenmiyor`);
+    assert.ok(html.includes('id="i-menu"'), `${name}: menü ikonu yok`);
+  }
+  const mythsHtml = htmlFiles.find((f) => f.name === 'efsaneler.html').html;
+  assert.ok(mythsHtml.includes('id="myth-grid"') && mythsHtml.includes('src="/efsaneler.js"'));
+  const serverSrc = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  for (const route of ['/efsaneler.html', '/katlanabilir.html', '/markalar.html', '/sozluk.html']) {
+    assert.ok(serverSrc.includes(`rel = '${route}'`), `${route} kısa yolu yok`);
+  }
+});
+
+test('sayfalardaki ikon referansları tanımlı sembollere işaret ediyor', () => {
+  for (const { name, html } of htmlFiles) {
+    const defined = new Set([...html.matchAll(/<symbol id="([^"]+)"/g)].map((m) => m[1]));
+    const used = [...html.matchAll(/<use href="#([^"]+)"/g)].map((m) => m[1]);
+    for (const id of used) assert.ok(defined.has(id), `${name}: tanımsız ikon #${id}`);
+  }
 });
 
 console.log(`\n${passed} test geçti${process.exitCode ? ' — bazı testler başarısız!' : '.'}\n`);

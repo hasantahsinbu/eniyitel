@@ -43,7 +43,7 @@
 
   const imgHtml = (src, alt, { eager = false } = {}) => {
     if (!src) return '';
-    return `<img src="${esc(src)}" alt="${esc(alt || '')}" ${eager ? '' : 'loading="lazy"'} decoding="async" referrerpolicy="no-referrer" onerror="this.onerror=null;this.parentElement.classList.add('img-fallback');this.remove();">`;
+    return `<img src="${esc(src)}" alt="${esc(alt || '')}" width="160" height="190" ${eager ? '' : 'loading="lazy"'} decoding="async" referrerpolicy="no-referrer" onerror="this.onerror=null;this.parentElement.classList.add('img-fallback');this.remove();">`;
   };
 
   function toast(msg, ms = 3200) {
@@ -110,6 +110,11 @@
   };
 
   const PAGE = document.body.dataset.page || 'home';
+  // Katlanabilir üreten markalar (katlanabilir arama sayfasında marka çipleri buna göre süzülür)
+  const FOLDABLE_MAKERS = new Set([
+    'samsung', 'google', 'honor', 'huawei', 'motorola', 'xiaomi', 'oppo',
+    'oneplus', 'vivo', 'tecno', 'infinix', 'apple',
+  ]);
   const numParam = (v) => {
     const n = Number(String(v ?? '').replace(/[^\d.]/g, ''));
     return Number.isFinite(n) && n > 0 ? n : null;
@@ -133,7 +138,7 @@
       state.profiles = meta.profiles || [];
       state.priorities = meta.priorities || [];
       state.presets = meta.budgetPresets || [];
-      if (PAGE === 'home') applyProfile('balanced', { silent: true });
+      if (PAGE === 'home' || PAGE === 'foldable') applyProfile('balanced', { silent: true });
     } catch (err) {
       console.error(err);
       toast('Sunucu verilerine ulaşılamadı. Sayfayı yenilemeyi dene.');
@@ -325,6 +330,7 @@
       brands: [...state.selectedBrands],
       weights: cleanWeights(),
       p: activeProfileKey() || state.lastProfileKey,
+      foldable: PAGE === 'foldable',
     };
     const live = new URLSearchParams(location.search).get('live');
     if (live != null && live !== '') criteria.live = live;
@@ -339,6 +345,7 @@
     if (criteria.max != null) params.set('max', String(criteria.max));
     params.set('w', JSON.stringify(criteria.weights));
     if (criteria.p) params.set('p', criteria.p);
+    if (criteria.foldable) params.set('foldable', '1');
     if (criteria.live != null && criteria.live !== '') params.set('live', String(criteria.live));
     return params.toString();
   }
@@ -348,7 +355,7 @@
   }
 
   function buildEditUrl(criteria) {
-    return 'index.html?' + buildResultsQuery(criteria) + '#bul';
+    return (criteria.foldable ? 'katlanabilir.html?' : 'index.html?') + buildResultsQuery(criteria) + '#bul';
   }
 
   /* ------------------------------ SONUÇ SAYFASI (sonuclar.html) ------------------------------ */
@@ -360,6 +367,8 @@
     let max = numParam(params.get('max'));
     if (min && max && min > max) [min, max] = [max, min];
     const live = params.get('live');
+    const foldableFlag = String(params.get('foldable') || '').toLowerCase();
+    const foldable = foldableFlag === '1' || foldableFlag === 'true';
 
     let weights = {};
     if (params.get('w')) {
@@ -379,7 +388,7 @@
 
     const matched = state.profiles.find((x) => sameWeights(x.weights, weights)) || null;
     return {
-      brands, min, max, weights, live,
+      brands, min, max, weights, live, foldable,
       p: matched?.key || params.get('p') || null,
       profileName: matched ? matched.name : 'Özel seçim',
       custom: !matched,
@@ -406,9 +415,10 @@
     if (!wrap) return;
     const chips = [];
     chips.push(`<span class="crit-chip">${icon('tag')} Bütçe: <b>${esc(criteriaBudgetText(c))}</b></span>`);
+    if (c.foldable) chips.push(`<span class="crit-chip">${icon('display')} Model: <b>Katlanabilir</b></span>`);
     const brandTxt = c.brands.length
       ? (c.brands.length <= 3 ? c.brands.map((s) => state.brands.find((b) => b.slug === s)?.name || s).join(', ') : `${c.brands.length} marka`)
-      : 'Tüm popüler markalar';
+      : c.foldable ? 'Tüm katlanabilir markalar' : 'Tüm popüler markalar';
     chips.push(`<span class="crit-chip">${icon('display')} Marka: <b>${esc(brandTxt)}</b></span>`);
     chips.push(`<span class="crit-chip">${icon('balance')} Profil: <b>${esc(c.profileName)}</b></span>`);
     const entries = Object.entries(c.weights).filter(([, w]) => w > 0).sort((a, b) => b[1] - a[1]);
@@ -420,8 +430,16 @@
     const edit = $('#edit-search-btn');
     if (edit) edit.href = buildEditUrl(c);
     const fresh = $('#new-search-btn');
-    if (fresh) fresh.href = 'index.html#bul';
-    document.title = 'Sonuçlar — En İyi Tel';
+    if (fresh) fresh.href = c.foldable ? 'katlanabilir.html#bul' : 'index.html#bul';
+    if (c.foldable) {
+      $$('#site-nav a').forEach((a) => {
+        const on = a.getAttribute('href') === 'katlanabilir.html';
+        a.classList.toggle('active', on);
+        if (on) a.setAttribute('aria-current', 'page');
+        else a.removeAttribute('aria-current');
+      });
+    }
+    document.title = (c.foldable ? 'Katlanabilir Telefon Sonuçları' : 'Sonuçlar') + ' — En İyi Tel';
   }
 
   function bindResultsEvents() {
@@ -511,11 +529,13 @@
   /* ------------------------------ form: markalar ------------------------------ */
   function renderBrands() {
     const wrap = $('#brand-chips');
-    const popular = state.meta?.popularBrandCount || 14;
-    const list = state.brands.filter((b, i) => state.showAllBrands || i < popular || state.selectedBrands.has(b.slug));
+    const foldablePage = PAGE === 'foldable';
+    const sourceBrands = foldablePage ? state.brands.filter((b) => FOLDABLE_MAKERS.has(b.slug)) : state.brands;
+    const popular = foldablePage ? sourceBrands.length : (state.meta?.popularBrandCount || 14);
+    const list = sourceBrands.filter((b, i) => state.showAllBrands || i < popular || state.selectedBrands.has(b.slug));
     const allActive = state.selectedBrands.size === 0;
     wrap.innerHTML =
-      `<button type="button" class="chip ${allActive ? 'active' : ''}" data-brand="" title="Popüler markaların tamamı">Tümü</button>` +
+      `<button type="button" class="chip ${allActive ? 'active' : ''}" data-brand="" title="${foldablePage ? 'Tüm katlanabilir üreticileri' : 'Popüler markaların tamamı'}">Tümü</button>` +
       list
         .map(
           (b) =>
@@ -523,8 +543,11 @@
         )
         .join('');
     const toggle = $('#brands-toggle');
-    toggle.textContent = state.showAllBrands ? 'Daha az göster' : `Tüm markalar (${state.brands.length || ''})`;
-    toggle.setAttribute('aria-expanded', String(state.showAllBrands));
+    if (toggle) {
+      toggle.classList.toggle('hidden', foldablePage);
+      toggle.textContent = state.showAllBrands ? 'Daha az göster' : `Tüm markalar (${sourceBrands.length || ''})`;
+      toggle.setAttribute('aria-expanded', String(state.showAllBrands));
+    }
   }
 
   /* ------------------------------ form: profil & öncelikler ------------------------------ */
@@ -598,10 +621,10 @@
             <span class="prio-icon">${icon(p.icon)}</span>
             <span class="prio-name"><b>${esc(p.name)}</b><small>${esc(p.desc || '')}</small></span>
           </button>
-          <input type="range" class="prio-slider" min="${on ? minAllowed : 1}" max="${on ? maxAllowed : 100}" step="1" value="${on ? w : 0}" data-act="range" aria-label="${esc(p.name)} ağırlık kaydırıcısı" tabindex="${tab}" ${dis}>
+          <input type="range" class="prio-slider" name="prio-range-${esc(p.key)}" min="${on ? minAllowed : 1}" max="${on ? maxAllowed : 100}" step="1" value="${on ? w : 0}" data-act="range" aria-label="${esc(p.name)} ağırlık kaydırıcısı" tabindex="${tab}" ${dis}>
           <div class="prio-control">
             <button type="button" class="step-btn" data-act="dec" aria-label="${esc(p.name)} yüzdesini azalt" title="${esc(lockTitle || '−5')}" tabindex="${tab}" ${dis}>−</button>
-            <label class="pct-field" title="${esc(lockTitle)}"><input type="number" inputmode="numeric" min="${on ? minAllowed : 0}" max="${on ? maxAllowed : 100}" step="5" value="${on ? fmtWeight(w) : 0}" data-act="input" aria-label="${esc(p.name)} yüzdesi" tabindex="${tab}" ${dis}><span>%</span></label>
+            <label class="pct-field" title="${esc(lockTitle)}"><input type="number" name="prio-input-${esc(p.key)}" inputmode="numeric" min="${on ? minAllowed : 0}" max="${on ? maxAllowed : 100}" step="5" value="${on ? fmtWeight(w) : 0}" data-act="input" aria-label="${esc(p.name)} yüzdesi" tabindex="${tab}" ${dis}><span>%</span></label>
             <button type="button" class="step-btn" data-act="inc" aria-label="${esc(p.name)} yüzdesini artır" title="${esc(lockTitle || '+5')}" tabindex="${tab}" ${dis}>+</button>
           </div>
         </div>`;
@@ -752,6 +775,7 @@
     if (c.min > 0) params.set('min', String(c.min));
     if (c.max != null) params.set('max', String(c.max));
     params.set('w', JSON.stringify(c.weights));
+    if (c.foldable) params.set('foldable', '1');
     if (c.live != null && c.live !== '') params.set('live', String(c.live));
 
     if (state.controller) state.controller.abort();
@@ -894,7 +918,7 @@
     const ticker = $('#scan-ticker');
     const row = document.createElement('div');
     row.className = 'tick-row';
-    row.innerHTML = `<span class="tick-thumb">${it.image ? `<img src="${esc(it.image)}" alt="" referrerpolicy="no-referrer" loading="lazy" onerror="this.remove()">` : icon('display')}</span>
+    row.innerHTML = `<span class="tick-thumb">${it.image ? `<img src="${esc(it.image)}" alt="" width="30" height="30" referrerpolicy="no-referrer" loading="lazy" onerror="this.remove()">` : icon('display')}</span>
       <span class="tick-name">${esc(it.name)}</span>
       <span class="src-badge ${evt.source === 'live' ? 'live' : 'cache'}">${evt.source === 'live' ? 'canlı' : 'önbellek'}</span>
       <span class="tick-price">${tl(it.price)}</span>`;
@@ -1012,7 +1036,7 @@
           <div class="winner-title-row">
             <div>
               <div class="winner-brand">${esc(brandLine)}</div>
-              <h3 class="winner-name">${esc(it.name)}</h3>
+              <h2 class="winner-name">${esc(it.name)}</h2>
             </div>
             ${ringSvg(it.match)}
           </div>
@@ -1021,7 +1045,7 @@
             <span class="price-note"><span class="store-dot"></span>${esc(priceNote)}</span>
           </div>
           <div class="highlights">${highlights}</div>
-          ${reasons ? `<div class="why"><h4>Neden bu telefon?</h4><ul>${reasons}</ul></div>` : ''}
+          ${reasons ? `<div class="why"><h3>Neden bu telefon?</h3><ul>${reasons}</ul></div>` : ''}
           ${cautions ? `<div class="cautions">${cautions}</div>` : ''}
           <div class="card-actions">
             <button type="button" class="btn-primary btn-sm" data-action="detail" data-id="${esc(it.id)}">Detayları İncele ${icon('arrow')}</button>
@@ -1049,7 +1073,7 @@
         <div class="runner-media">${imgHtml(it.image, it.name) || `<div class="placeholder">${icon('display')}</div>`}</div>
         <div class="runner-info">
           <div class="winner-brand">${esc(brandLine)}</div>
-          <h3 class="runner-name">${esc(it.name)}</h3>
+          <h2 class="runner-name">${esc(it.name)}</h2>
           <div class="runner-price">${tl(it.price?.bestPrice)}<small>Akakçe en düşük</small></div>
         </div>
       </div>
@@ -1218,7 +1242,7 @@
       picks
         .map(
           (it) =>
-            `<span class="picked-item">${it.image ? `<img src="${esc(it.image)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<span>${esc(it.name)}</span><button type="button" data-action="uncompare" data-id="${esc(it.id)}" aria-label="${esc(it.name)} seçimini kaldır">${icon('x')}</button></span>`
+            `<span class="picked-item">${it.image ? `<img src="${esc(it.image)}" alt="" width="24" height="24" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<span>${esc(it.name)}</span><button type="button" data-action="uncompare" data-id="${esc(it.id)}" aria-label="${esc(it.name)} seçimini kaldır">${icon('x')}</button></span>`
         )
         .join('');
     const openBtn = $('#compare-open');

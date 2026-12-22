@@ -49,6 +49,11 @@ async function serveStatic(req, res, pathname) {
   let rel = decodeURIComponent(pathname);
   if (rel === '/' || rel === '') rel = '/index.html';
   else if (rel === '/sonuclar' || rel === '/sonuclar/') rel = '/sonuclar.html'; // kısa yol
+  else if (rel === '/efsaneler' || rel === '/efsaneler/') rel = '/efsaneler.html'; // kısa yol
+  else if (rel === '/katlanabilir' || rel === '/katlanabilir/') rel = '/katlanabilir.html'; // kısa yol
+  else if (rel === '/markalar' || rel === '/markalar/') rel = '/markalar.html'; // kısa yol
+  else if (rel === '/sozluk' || rel === '/sozluk/') rel = '/sozluk.html'; // kısa yol
+  else if (rel === '/ozellik-rehberi' || rel === '/ozellik-rehberi/') rel = '/sozluk.html'; // kısa yol
   else if (rel === '/index' || rel === '/index/') rel = '/index.html';
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR + path.sep) && file !== PUBLIC_DIR) {

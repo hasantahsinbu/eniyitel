@@ -44,6 +44,11 @@ Betik kesintiden sonra kaldığı yerden devam eder; taze kayıtları atlar.
 - **Sonuçlar**: En iyi eşleşme kartı (uyum puanı, "neden bu telefon?", dikkat edilecekler, öne çıkan özellikler), 2. ve 3. sıradaki alternatifler, sıralanabilir tam liste. Boş sonuçta bütçeyi %25 genişletme veya marka seçimini temizleyip yeniden arama.
 - **Detay görünümü**: Puan kırılımı, Akakçe fiyat teklifleri, GSMArena laboratuvar testleri ve Türkçe başlıklı tam teknik özellik tablosu.
 - **Karşılaştırma**: 3 telefona kadar seçip yan yana karşılaştırma; ilk üçü tek tıkla kıyaslama.
+- **Ortak menü**: Masaüstünde sekmeler, mobilde açılır menü; **Bütçeye Göre Telefon**, **Katlanabilir**, **Efsaneler**, **Marka Hikayeleri**, **Özellik Rehberi**, **Nasıl Çalışır?** ve **Kaynaklar** bağlantıları her sayfada.
+- **Katlanabilir telefonlar (`katlanabilir.html`)**: Bütçeye göre telefon formunun katlanabilirlere özel hâli. Fold, Flip, Razr, Magic V, Mate X, Find N, Mix Fold, OnePlus Open, X Fold gibi modeller isimlerinden otomatik ayırt edilir; `foldable=1` parametresiyle aynı canlı tarama, puanlama ve sonuç ekranı kullanılır. Sonuç sayfasında katlanabilir filtresi çip olarak görünür ve “Aramayı Değiştir” katlanabilir formuna döner.
+- **Efsaneler (`efsaneler.html`)**: Telefonlarla ilgili 63 efsane, marka kavgası ve tartışma; arama, kategori ve sonuç etiketi filtreleriyle. Her kartta kısa cevap, detaylı açıklama, pratik tavsiye ve dayanak bulunur.
+- **Marka Hikayeleri (`markalar.html`)**: Katalogdaki tüm markalar + sektörden çekilmiş tarihi markalar dahil 53 markanın kuruluş, yükseliş ve düşüş hikayesi. Aktif / sınırlı-niş / sektörden çekildi durum filtresi ve arama.
+- **Özellik Rehberi (`sozluk.html`)**: 8 kategoride 69 telefon terimi; “bu ne demek?” kısa cevabı, detaylı açıklama, “neye bakmalısın?” tavsiyesi ve örnek kullanım.
 - Mobil uyumlu, koyu temalı, Türkçe arayüz.
 
 ## Nasıl çalışır?
@@ -94,7 +99,7 @@ Her iki site de kısa süreli yoğun trafikte `429` döndürebilir. Bu yüzden:
 | `GET /api/phone/:id` | Tek telefonun tam detayı (özellik bölümleri, fiyat teklifleri, testler) |
 | `GET /api/health` | Sağlık kontrolü |
 
-`w` parametresi öncelik ağırlıklarının JSON'udur. Geliştirme için `&live=0` canlı taramayı kapatır (yalnızca önbellek).
+`w` parametresi öncelik ağırlıklarının JSON'udur. `&foldable=1` yalnızca katlanabilir modelleri döndürür. Geliştirme için `&live=0` canlı taramayı kapatır (yalnızca önbellek).
 
 ## Dosya yapısı
 
@@ -106,6 +111,7 @@ lib/
   polite.js             Nazik istek kuyruğu + devre kesici desteği
   gsmarena.js           Marka listesi ve ürün sayfası ayrıştırıcıları (HTML + markdown yedeği)
   akakce.js             Akakçe arama ayrıştırma ve model adı eşleştirme
+  foldables.js          Katlanabilir model adı tespiti ve türü (book / flip / tri)
   features.js           Ham özelliklerden sayısal metrikler ve özetler
   scoring.js            Profiller, öncelikler, puanlama, gerekçe/uyarı üretimi
   store.js              Disk önbelleği, listeler, fiyat ve detay getirme
@@ -113,16 +119,26 @@ lib/
 scripts/seed.js         Katalog ısıtma betiği
 test/smoke.mjs          Ağ gerektirmeyen doğrulama testleri (npm test)
 public/
-  index.html            Ana sayfa: hero + arama formu + nasıl çalışır + kaynaklar
+  index.html            Ana sayfa: hero + arama formu + nasıl çalışır + efsane tanıtımı + kaynaklar
   sonuclar.html         Sonuç sayfası: kriter çubuğu + canlı tarama + sıralı sonuçlar, modallar
+  katlanabilir.html     Katlanabilir telefon arama formu (aynı form akışı, foldable=1)
+  efsaneler.html        Efsaneler sayfası: arama, kategori/sonuç filtreleri, 63 efsane kartı
+  markalar.html         Marka hikayeleri sayfası: 53 marka, durum filtresi ve arama
+  sozluk.html           Özellik rehberi: 69 terim, kategori filtresi ve arama
   styles.css            Tüm stiller
-  app.js                Sayfaya göre (data-page=home|results) çalışan istemci mantığı
+  menu.js               Tüm sayfalarda ortak menü (mobil açılır menü davranışı)
+  app.js                Sayfaya göre (data-page=home|foldable|results) çalışan istemci mantığı
+  efsaneler.js          Efsane verisi + arama/filtre mantığı (Node testlerinde de yüklenir)
+  markalar.js           Marka hikayeleri verisi + arama/filtre mantığı
+  sozluk.js             Özellik terimleri verisi + arama/filtre mantığı
   weights.js            Yüzde ağırlık modeli (toplam daima %100; tarayıcı + Node testleri)
   favicon.svg
 data/                   Çalışma zamanı önbelleği (lists/, phones/)
 ```
 
-Ağ gerektirmeyen doğrulama testleri için: `npm test` (model eşleştirme, özellik çıkarımı ve puanlama mantığını sınar).
+Kısayol yolları: `/sonuclar` → `sonuclar.html`, `/katlanabilir` → `katlanabilir.html`, `/efsaneler` → `efsaneler.html`, `/markalar` → `markalar.html`, `/sozluk` ve `/ozellik-rehberi` → `sozluk.html`.
+
+Ağ gerektirmeyen doğrulama testleri için: `npm test` (model eşleştirme, özellik çıkarımı, puanlama, yüzde ağırlık modeli, efsane verisi/arama, katlanabilir tespiti, marka hikayeleri, özellik rehberi verisi ve tüm sayfalarda menü-ikon bütünlüğünü sınar).
 
 ## Notlar ve sınırlar
 
