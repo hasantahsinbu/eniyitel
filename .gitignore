@@ -1,4 +1,13 @@
 node_modules/
 .env
+.env.*
+!.env.example
 data/polls.json
 data/ai-usage.json
+# Geçici / günlük / yedek dosyaları ve arşivler repoya girmesin
+*.log
+*.tmp
+*.bak
+*.zip
+backup/
+exports/

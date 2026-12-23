@@ -8,6 +8,7 @@
     "start": "node server.js",
     "dev": "node server.js",
     "seed": "node scripts/seed.js",
+    "export": "mkdir -p exports && git archive --format=tar.gz --prefix=eniyitel/ -o exports/eniyitel.tar.gz HEAD",
     "test": "node test/smoke.mjs"
   },
   "engines": {

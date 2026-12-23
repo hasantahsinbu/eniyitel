@@ -12,7 +12,7 @@ npm start            # http://localhost:3000
 PORT=8080 node server.js
 ```
 
-Sunucu açılışta yerel ve ağ adreslerini yazar (aynı Wi-Fi'daki telefondan da açabilirsin).
+Sunucu açılışta yerel ve ağ adreslerini yazar (aynı Wi-Fi'daki telefondan da açabilirsin). Ortam değişkenleri kökteki `.env` dosyasından otomatik okunur (mevcut kabuk değişkenlerini ezmez); tüm değişkenlerin örnekleri `.env.example` içindedir.
 
 ### Yapay zekâ (isteğe bağlı, OpenRouter)
 
@@ -26,12 +26,27 @@ cp .env.example .env
 | Değişken | Varsayılan | Açıklama |
 |---|---|---|
 | `OPENROUTER_API_KEY` | — | OpenRouter API anahtarı (`.env` içinde tutulur, repoya eklenmez) |
-| `OPENROUTER_MODELS` | 4 ücretsiz model | Virgülle ayrılmış model listesi; 429/hatalı yanıtta sıradaki denenir |
+| `OPENROUTER_KEY` | — | Alternatif/yedek anahtar adı; `OPENROUTER_API_KEY` yoksa okunur |
+| `OPENROUTER_MODELS` | 5 ücretsiz model | Virgülle ayrılmış model listesi; 429/hatalı yanıtta sıradaki denenir |
+| `OPENROUTER_MODEL` | — | `OPENROUTER_MODELS` boşsa kullanılacak tek model |
+| `OPENROUTER_SITE_URL` | `http://localhost:3000` | OpenRouter istek başlığında kullanılan site adresi |
 | `AI_ENABLED` | `1` | `0` yapınca AI uçları ve arayüzü kapanır; site normal çalışır |
+| `AI_REQUEST_TIMEOUT_MS` | `18000` | Tek AI isteği zaman aşımı (ms) |
+| `AI_TOTAL_TIMEOUT_MS` | `26000` | Toplam AI akışı zaman aşımı (ms) |
+| `AI_RETRY_DELAY_MS` | `350` | Model/429 yedeğine geçmeden önce bekleme (ms) |
 | `AI_PARSE_CACHE_MINUTES` | `10` | Doğal dil araması önbelleği (dakika) |
 | `AI_EXPLAIN_CACHE_HOURS` | `24` | Telefon yorumu önbelleği (saat) |
 | `AI_RATE_LIMIT_PER_10MIN` | `30` | IP başına 10 dakikada AI isteği sınırı |
-| `AI_USAGE_FILE` | `data/ai-usage.json` | Günlük istek/token sayacı (`.gitignore` dışında) |
+| `AI_USAGE_DISABLED` | — | `1` yapınca kullanım sayacı dosyaya yazılmaz |
+| `AI_USAGE_FILE` | `data/ai-usage.json` | Günlük istek/token sayacı (`.gitignore` ile repodan uzak tutulur) |
+| `PORT` | `3000` | HTTP portu (Render `PORT` değişkenini kendisi verir) |
+| `HOST` | `0.0.0.0` | Sunucunun dinleyeceği adres |
+| `DATA_DIR` | `./data` | Liste/telefon önbelleği ve çalışma zamanı verilerinin kök klasörü |
+| `GSM_MIN_INTERVAL` | `700` | GSMArena istekleri arası en az aralık (ms) |
+| `GSM_RETRIES` | `2` | GSMArena istek deneme sayısı |
+| `AKAKCE_MIN_INTERVAL` | `280` | Akakçe istekleri arası en az aralık (ms) |
+| `READER_MIN_INTERVAL` | `3200` | `r.jina.ai` okuyucu istekleri arası en az aralık (ms) |
+| `MAX_LIVE_ENRICH` | `70` | Tek aramada canlı zenginleştirilecek en fazla model |
 
 Anahtar yoksa veya tüm modeller yanıt veremezse arayüz anlaşılır bir Türkçe mesaj gösterir ve normal arama formu kullanılmaya devam eder. AI hiçbir zaman puanlama sonuçlarını değiştirmez; yalnızca mevcut puanları ve kaynak verileri yorumlar.
 
@@ -41,6 +56,15 @@ Katalog önbelleği (`data/` klasörü) depoya dâhil olarak gelir; bu sayede ç
 - yeni çıkan modeller ve eksik kayıtlar canlı taranır.
 
 **Modeller sayfası canlı veri:** `/modeller` açıldığında ve sunucu çalışırken 10 dakikada bir, marka listeleri arka planda internetten (GSMArena doğrudan ya da `r.jina.ai` okuyucu yedeğiyle) tazelenir; yeni modeller ve yeniden adlandırılan modeller (ör. `Fold Wide` → `Galaxy Z Fold8`) eski adlarıyla da aranabilir. Sayfadaki **“Canlı yenile”** düğmesi beklemeden tazeler; durum göstergesi güncelleme sırasında “Canlı GSMArena verileri güncelleniyor…” yazar. Model detayı açıldığında eksik veya 3 günden eski teknik özellikler de internetten canlı çekilir.
+
+### Render dağıtımı ve kalıcı veri
+
+- Render Web Service için başlangıç komutu `npm start`, sağlık kontrolü `/api/health` yoludur; `PORT` ve `HOST` ortam değişkenleriyle dinler. Gizli değerleri Render ortam değişkenlerine ekle; `.env` dosyasını repoya koyma.
+- Render'ın yerel dosya sistemi kalıcı değildir. `data/lists/` ve `data/phones/` önbelleği gerektiğinde yeniden doldurulabilir; ancak anket oyları (`data/polls.json`) ve AI kullanım sayacı (`data/ai-usage.json`) çalışma zamanı verisidir ve deploy/restart'ta kaybolur.
+- Kalıcılık için Render'da Persistent Disk bağlayıp `DATA_DIR=/var/data` (bağlama noktan) ver; istersen `AI_USAGE_FILE=/var/data/ai-usage.json` ayarla. Böylece önbellek, oylar ve kullanım sayacı aynı kalıcı diskte tutulur.
+- Disk yazımları atomiktir: önce aynı klasörde geçici dosyaya yazılır, sonra `rename` ile yerine konur; aynı dosyaya yazımlar sıraya sokulur. Telefon kayıtları diske yazılmadan önce `validatePhoneEntry` ile doğrulanır (boş/dizisiz/kimliksiz/isimsiz kayıt reddedilir).
+- Dosya tabanlı depolama tek instance içindir; birden çok Render instance'ı aynı diski paylaşmaz. Ölçek gerekirse `lib/store.js` ve `lib/polls.js` sınırından harici bir depolamaya (ör. yönetilen DB/Redis) geçilmelidir.
+- Sunucu açılışta ve her 10 dakikada bir GSMArena listelerini arka planda tazeler. Render'ın paylaşılan çıkış IP'si 429/403 alırsa nazik istemci bekleme/devre kesici ve `r.jina.ai` yedeği devreye girer; site önbellekteki (bayat olsa bile) kayıtlarla çalışmaya devam eder. Soğuk başlangıçta önbellek yoksa ilk arama daha uzun sürebilir.
 
 ### Katalog önbelleğini kendin doldurmak / tazelemek
 
@@ -113,8 +137,9 @@ Betik kesintiden sonra kaldığı yerden devam eder; taze kayıtları atlar.
 
 Her iki site de kısa süreli yoğun trafikte `429` döndürebilir. Bu yüzden:
 
-- Tüm dış istekler `lib/polite.js` içindeki **nazik istemciden** geçer: istek başlangıçları aralıklıdır (Akakçe ~280 ms, GSMArena ~700 ms), 429/403 alınınca topluca beklenir.
+- Tüm dış istekler `lib/polite.js` içindeki **nazik istemciden** geçer: istek başlangıçları aralıklıdır (Akakçe ~280 ms, GSMArena ~700 ms), 429/403 alınınca topluca beklenir. Aralıklar `GSM_MIN_INTERVAL`, `AKAKCE_MIN_INTERVAL`, `READER_MIN_INTERVAL`, deneme sayısı `GSM_RETRIES` ile ayarlanabilir; düşük değerler rate-limit riskini artırır.
 - GSMArena ısrarla 429 döndürürse **devre kesici** devreye girer: 5 dakika boyunca doğrudan istek atılmaz. Marka listeleri önbellekten (bayat olsa bile) kullanılır; ürün detayları `r.jina.ai` okuyucusu üzerinden (mobil adres `m.gsmarena.com` kullanılarak) markdown olarak alınıp aynı yapıya çevrilir. Okuyucu da sınırlarsa kısa süreliğine devre dışı kalır ve eski kayıtlar kullanılmaya devam eder.
+- Açılışta ve 10 dakikada bir çalışan canlı katalog tazelemesi de aynı kuyruktan geçer. Paylaşılan IP'lerde (ör. Render) sık 429 görülebilir; bu durumda önbellek ve okuyucu yedeği devreye girer, kullanıcı aramaları çalışmaya devam eder.
 - Tüm veriler diske önbelleklenir; ağ hatasında eski kayıtlar kullanılmaya devam eder.
 
 ## API uç noktaları
@@ -142,20 +167,20 @@ AI uçları gövde boyutu (parse/chat 24 KB, explain 64 KB), IP başına istek s
 ```
 server.js               HTTP sunucusu, statik dosyalar ve API rotaları
 lib/
-  config.js             Markalar, süreler, eşzamanlılık ayarları
+  config.js             Ortam değişkenleri (import anında .env yükler), markalar, süreler, eşzamanlılık ayarları
+  env.js                .env yükleyici (mevcut ortam değişkenlerini ezmez)
   http.js               Zaman aşımlı fetch, HTML temizleme, yardımcılar
   polite.js             Nazik istek kuyruğu + devre kesici desteği
   gsmarena.js           Marka listesi ve ürün sayfası ayrıştırıcıları (HTML + markdown yedeği)
   akakce.js             Akakçe arama ayrıştırma ve model adı eşleştirme
   foldables.js          Katlanabilir model adı tespiti ve türü (book / flip / tri)
   models.js             2020+ model kataloğu (marka listeleri + telefon kayıtları)
-  polls.js              Anket tanımları, oy sayımı ve data/polls.json kalıcılığı
-  env.js                .env yükleyici (mevcut ortam değişkenlerini ezmez)
-  ai.js                 OpenRouter istemcisi: model/429 yedeği, doğrulama, önbellek, hız sınırı, parse/explain/chat
-  ai-tools.js           Asistanın salt-okuma araçları (arama, detay, karşılaştırma, marka, anket)
+  polls.js              Anket tanımları, oy sayımı ve data/polls.json kalıcılığı (atomik yazım)
+  ai.js                 OpenRouter istemcisi: model/429 yedeği, doğrulama, önbellek, hız sınırı, atomik kullanım kaydı
+  ai-tools.js           Asistanın salt-okuma araçları (marka verisini public/data/brands.json'dan okur)
   features.js           Ham özelliklerden sayısal metrikler ve özetler
   scoring.js            Profiller, öncelikler, puanlama, gerekçe/uyarı üretimi
-  store.js              Disk önbelleği, listeler, fiyat ve detay getirme
+  store.js              Disk önbelleği (atomik JSON yazımı), telefon kaydı doğrulama, listeler, fiyat ve detay
   pipeline.js           Arama akışı (NDJSON olayları) ve detay nesnesi
 scripts/seed.js         Katalog ısıtma betiği
 test/smoke.mjs          Ağ gerektirmeyen doğrulama testleri (npm test)
@@ -169,20 +194,43 @@ public/
   modeller.html         Tüm modeller (2020+) + anketler sayfası + model detay modalı
   styles.css            Tüm stiller
   menu.js               Tüm sayfalarda ortak menü (mobil açılır menü davranışı)
-  app.js                Sayfaya göre (data-page=home|foldable|results) çalışan istemci mantığı
-  efsaneler.js          Efsane verisi + arama/filtre mantığı (Node testlerinde de yüklenir)
-  markalar.js           Marka hikayeleri verisi + arama/filtre mantığı
-  sozluk.js             Özellik terimleri verisi + arama/filtre mantığı
-  modeller.js           Model kataloğu + anket oylama + yapay zekâ asistanı arayüzü
   weights.js            Yüzde ağırlık modeli (toplam daima %100; tarayıcı + Node testleri)
+  app.js                İnce ES modülü giriş noktası (build adımı gerekmez)
+  js/
+    util.js             DOM/kaçış/tarih/ikon/işlev yardımcıları
+    state.js            İstemci durumu ve sayfa/tarama sabitleri
+    api.js              /api/meta dışı yardımcı istekler ve detay önbelleği
+    form-ui.js          Bütçe, marka, profil ve yüzde öncelik arayüzü
+    navigation.js       Form → sonuç URL'si, kriter ayrıştırma
+    ai.js               AI doğal dil araması, sonuç/detay yorumları
+    scan.js             NDJSON tarama akışı + otomatik/elle yeniden deneme
+    render.js           Sonuç listesi, karşılaştırma, modallar, detay görünümü
+    results-page.js     Sonuç sayfası başlatma ve kriter çubuğu
+    home.js             Ana sayfa / katlanabilir form başlatma
+  efsaneler.js          Efsane arayüzü + arama/filtre mantığı (veri: data/myths.json)
+  markalar.js           Marka hikayeleri arayüzü + arama/filtre mantığı (veri: data/brands.json)
+  sozluk.js             Özellik rehberi arayüzü + arama/filtre mantığı (veri: data/terms.json)
+  modeller.js           Model kataloğu + anket oylama + yapay zekâ asistanı arayüzü
+  data/
+    myths.json          63 efsane, kategoriler ve sonuç etiketleri
+    brands.json         53 marka hikayesi ve durumları
+    terms.json          69 telefon terimi ve kategorileri
   favicon.svg
-.env.example            AI ortam değişkenleri şablonu
-data/                   Çalışma zamanı önbelleği (lists/, phones/)
+.env.example            Tüm ortam değişkenlerinin yer tutuculu şablonu
+data/                   Çalışma zamanı önbelleği (lists/, phones/) ve git dışı çalışma verileri
+exports/                Dışa aktarılan arşivler (git dışı)
 ```
 
-Kısayol yolları: `/sonuclar` → `sonuclar.html`, `/katlanabilir` → `katlanabilir.html`, `/efsaneler` → `efsaneler.html`, `/markalar` → `markalar.html`, `/sozluk` ve `/ozellik-rehberi` → `sozluk.html`, `/modeller` ve `/anketler` → `modeller.html`. Anket oyları çalışma zamanında `data/polls.json` dosyasına yazılır (`.gitignore` dışında tutulur).
+Kısayol yolları: `/sonuclar` → `sonuclar.html`, `/katlanabilir` → `katlanabilir.html`, `/efsaneler` → `efsaneler.html`, `/markalar` → `markalar.html`, `/sozluk` ve `/ozellik-rehberi` → `sozluk.html`, `/modeller` ve `/anketler` → `modeller.html`. Anket oyları çalışma zamanında `data/polls.json` dosyasına yazılır (`.gitignore` ile repodan uzak tutulur). Sayfa verileri `public/data/*.json` dosyalarından `fetch` ile yüklenir; geliştirme için derleme/bundle adımı yoktur. `.env` mevcut kabuk değişkenlerini ezmeden otomatik yüklenir.
 
-Ağ gerektirmeyen doğrulama testleri için: `npm test` (model eşleştirme, özellik çıkarımı, puanlama, yüzde ağırlık modeli, efsane verisi/arama, katlanabilir tespiti, marka hikayeleri, özellik rehberi verisi, 2020+ model kataloğu, anket oy mantığı, tüm sayfalarda menü-ikon bütünlüğü ve sahte `fetch` ile AI katmanı — JSON doğrulama, model/429 yedeği, önbellek, salt-okuma araç döngüsü ve Türkçe hata yanıtları — sınanır).
+Ağ gerektirmeyen doğrulama testleri için: `npm test` (model eşleştirme, özellik çıkarımı, puanlama, yüzde ağırlık modeli, efsane/marka/terim verilerinin JSON'dan tarayıcı gibi yüklenmesi, telefon kaydı doğrulaması, `.env.example` değişken kapsamı, katlanabilir tespiti, 2020+ model kataloğu, anket oy mantığı, tüm sayfalarda menü-ikon bütünlüğü ve sahte `fetch` ile AI katmanı — JSON doğrulama, model/429 yedeği, önbellek, salt-okuma araç döngüsü ve Türkçe hata yanıtları — sınanır).
+
+## Güvenlik, arşiv ve dışa aktarma hijyeni
+
+- Gerçek sırlar yalnızca sunucudaki `.env` içinde tutulur; `.env` ve `.env.*` (`.env.example` hariç) `.gitignore` ile dışlanır. Depoya sızan bir anahtar olursa OpenRouter panelinden iptal edip yenisini üret; eski anahtarı geçmişten silmek tek başına yeterli değildir.
+- Çalışma zamanı verileri (`data/polls.json`, `data/ai-usage.json`) ve geçici/arşiv dosyaları (`*.log`, `*.tmp`, `*.bak`, `*.zip`, `backup/`, `exports/`) repoya girmez. `node_modules/` de dışlanır.
+- Paylaşmadan önce kontrol: `git status --short --ignored` ve `git ls-files .env` (boş dönmeli).
+- Dışa aktarma: `npm run export` yalnızca commit edilmiş dosyaları `exports/eniyitel.tar.gz` olarak paketler (`git archive`); `.git/` ve takip edilmeyen `.env` arşive hiç girmez. Yerel çalışma kopyası için: `tar --exclude=.git --exclude=.env --exclude=.env.local --exclude=node_modules --exclude=exports --exclude=data/polls.json --exclude=data/ai-usage.json -czf exports/eniyitel-local.tar.gz .`
 
 ## Notlar ve sınırlar
 
@@ -190,6 +238,6 @@ Ağ gerektirmeyen doğrulama testleri için: `npm test` (model eşleştirme, öz
 - Fiyatlar TL'dir ve yalnızca Akakçe'de listelenen modeller için bulunur. Türkiye'de satılmayan modeller elenir.
 - GSMArena sayfa yapısı değişirse `lib/gsmarena.js` içindeki seçicilerin güncellenmesi gerekebilir; ayrıştırma `data-spec` alan adlarına ve bölüm başlıklarına dayanır.
 - Çipset puanları kural tabanlıdır (gerçek AnTuTu/GeekBench sonuçları bilgi amaçlı ayrıca gösterilir); yeni çipler çıktıkça `lib/features.js` tabloları güncellenebilir.
-- `data/` klasörünü silmek siteyi bozmaz; ilk aramada katalog canlı olarak yeniden doldurulur (biraz daha uzun sürer).
+- `data/` klasörünü (`DATA_DIR`) silmek siteyi bozmaz; ilk aramada katalog canlı olarak yeniden doldurulur (biraz daha uzun sürer). Kalıcı disk yoksa anket oyları ve AI kullanım sayacı korunmaz; Render için yukarıdaki kalıcı veri bölümüne bak.
 - Ücretsiz AI modelleri yoğunlukta 429 döndürebilir; istek sırayla yedek modellere geçer, yine olmazsa arayüz normal aramaya yönlendirir. AI yorumları ve asistan yanıtları bilgilendirme amaçlıdır, hata yapabilir; satın alma öncesi GSMArena/Akakçe verilerini doğrula.
-- AI kullanım sayacı `data/ai-usage.json` içinde yalnızca tarih, model ve token sayılarını tutar; anahtar ve sohbet içerikleri kaydedilmez. `.env` ve bu dosya `.gitignore` dışındadır.
+- AI kullanım sayacı varsayılan olarak `data/ai-usage.json` (veya `AI_USAGE_FILE`) içinde yalnızca tarih, model ve token sayılarını tutar; anahtar ve sohbet içerikleri kaydedilmez. `.env` ve bu dosya `.gitignore` ile repodan uzak tutulur.

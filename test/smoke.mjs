@@ -15,6 +15,8 @@ import { parseCriteria } from '../lib/pipeline.js';
 import { listModels } from '../lib/models.js';
 import { POLLS, POLL_CATEGORIES, applyVote, buildPollPayload } from '../lib/polls.js';
 import { BRANDS } from '../lib/config.js';
+import { validatePhoneEntry } from '../lib/store.js';
+import { listBrands, getBrandStory } from '../lib/ai-tools.js';
 import {
   getAiConfig, getAiStatus, checkRateLimit, resetAiState, extractJson,
   normalizeWeights, validateParsedCriteria, parseQueryWithAi, explainPhones, chatWithAi, AiError,
@@ -47,6 +49,20 @@ async function testAsync(name, fn) {
     console.error(`  ✗ ${name}\n    ${err.message}`);
     process.exitCode = 1;
   }
+}
+
+/** Sayfa veri betiğini tarayıcıdaki gibi (fetch → JSON → init) Node VM içinde çalıştırır. */
+async function loadClientData(scriptFile, jsonFile, rootKey) {
+  const json = JSON.parse(fs.readFileSync(new URL('../public/data/' + jsonFile, import.meta.url), 'utf8'));
+  const sandbox = {
+    window: {},
+    document: { readyState: 'complete', querySelector: () => null, querySelectorAll: () => [] },
+    fetch: async () => ({ ok: true, status: 200, json: async () => json }),
+    console: { warn: () => {}, error: () => {}, log: () => {} },
+  };
+  vm.runInNewContext(fs.readFileSync(new URL('../public/' + scriptFile, import.meta.url), 'utf8'), sandbox);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  return { data: sandbox.window[rootKey], json, sandbox };
 }
 
 const AI_ENV_KEYS = [
@@ -90,6 +106,27 @@ const offer = (name, price = 30000) => ({
   name, price, offerCount: 5, url: 'https://www.akakce.com/cep-telefonu/x.html', category: 'phone',
 });
 const best = (model, names, opts) => matchOffers(model, names.map((n) => offer(n)), opts)?.cheapest.name || null;
+
+console.log('\nVeri ve yapılandırma hijyeni');
+test('telefon kaydı doğrulaması bozuk kayıtları reddeder, geçerli kaydı normalize eder', () => {
+  for (const bad of [null, undefined, [], 'metin', { name: 'İsimsiz' }, { id: '1' }, { id: '  ', name: '  ' }]) {
+    assert.throws(() => validatePhoneEntry(bad), /Geçersiz telefon kaydı/);
+  }
+  assert.deepEqual(validatePhoneEntry({ id: ' 11915 ', name: ' Galaxy S26 ' }), { id: '11915', name: 'Galaxy S26' });
+  assert.deepEqual(validatePhoneEntry({ id: 42, specs: { name: 'Spec Adı' } }), { id: '42', name: 'Spec Adı' });
+});
+test('.env.example kodda kullanılan tüm ortam değişkenlerini listeler', () => {
+  const ex = fs.readFileSync(new URL('../.env.example', import.meta.url), 'utf8');
+  const keys = new Set([...ex.matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map((m) => m[1]));
+  const expected = [
+    'OPENROUTER_API_KEY', 'OPENROUTER_KEY', 'OPENROUTER_MODELS', 'OPENROUTER_MODEL', 'OPENROUTER_SITE_URL',
+    'AI_ENABLED', 'AI_REQUEST_TIMEOUT_MS', 'AI_TOTAL_TIMEOUT_MS', 'AI_RETRY_DELAY_MS',
+    'AI_PARSE_CACHE_MINUTES', 'AI_EXPLAIN_CACHE_HOURS', 'AI_RATE_LIMIT_PER_10MIN',
+    'AI_USAGE_DISABLED', 'AI_USAGE_FILE', 'PORT', 'HOST', 'DATA_DIR',
+    'GSM_MIN_INTERVAL', 'GSM_RETRIES', 'AKAKCE_MIN_INTERVAL', 'READER_MIN_INTERVAL', 'MAX_LIVE_ENRICH',
+  ];
+  for (const key of expected) assert.ok(keys.has(key), `.env.example eksik: ${key}`);
+});
 
 console.log('\nAkakçe model eşleştirme');
 test('aynı modelin farklı depolama/renk varyantlarından en ucuzunu seçer', () => {
@@ -401,9 +438,8 @@ test('Eşitle yalnızca seçili kriterlerin yüzdelerini eşitler', () => {
 });
 
 console.log('\nEfsaneler & menü');
-const mythSandbox = { window: {} };
-vm.runInNewContext(fs.readFileSync(new URL('../public/efsaneler.js', import.meta.url), 'utf8'), mythSandbox);
-const ED = mythSandbox.window.EfsanelerData;
+const mythLoaded = await loadClientData('efsaneler.js', 'myths.json', 'EfsanelerData');
+const ED = mythLoaded.data;
 const htmlFiles = ['index.html', 'sonuclar.html', 'efsaneler.html', 'katlanabilir.html', 'markalar.html', 'sozluk.html', 'modeller.html'].map((name) => ({
   name,
   html: fs.readFileSync(new URL('../public/' + name, import.meta.url), 'utf8'),
@@ -420,10 +456,10 @@ test('tarama başarısız olunca otomatik yeniden denenir ve elle Yeniden Tara d
   const html = htmlFiles.find((f) => f.name === 'sonuclar.html').html;
   assert.ok(html.includes('id="scan-retry-btn"'), 'Yeniden Tara düğmesi yok');
   assert.ok(html.includes('id="scan-retry"'), 'Yeniden Tara kapsayıcısı yok');
-  const app = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
-  assert.ok(app.includes('MAX_SCAN_RETRIES'), 'Otomatik yeniden deneme sabiti yok');
-  assert.ok(app.includes('failScanWithRetry'), 'Yeniden deneme fonksiyonu yok');
-  assert.ok(app.includes('startSearch(state.lastCriteria, { retry: true })'), 'Otomatik yeniden başlatma çağrısı yok');
+  const scanSource = fs.readFileSync(new URL('../public/js/scan.js', import.meta.url), 'utf8');
+  assert.ok(scanSource.includes('MAX_SCAN_RETRIES'), 'Otomatik yeniden deneme sabiti yok');
+  assert.ok(scanSource.includes('failScanWithRetry'), 'Yeniden deneme fonksiyonu yok');
+  assert.ok(scanSource.includes('startSearch(state.lastCriteria, { retry: true })'), 'Otomatik yeniden başlatma çağrısı yok');
 });
 test('efsane verisi bütünlüklü: benzersiz kimlik, geçerli kategori/sonuç, zorunlu alanlar', () => {
   assert.ok(ED && Array.isArray(ED.MYTHS), 'EfsanelerData yüklenemedi');
@@ -506,17 +542,15 @@ test('katlanabilir model adları tanınır; normal telefonlar karışmaz', () =>
   assert.equal(parseCriteria({}).foldable, false);
   const html = htmlFiles.find((f) => f.name === 'katlanabilir.html').html;
   assert.ok(html.includes('data-page="foldable"') && html.includes('id="finder-form"') && html.includes('id="priority-grid"'));
-  const app = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
-  assert.ok(app.includes("params.set('foldable', '1')") && app.includes("params.get('foldable')"));
+  const navSource = fs.readFileSync(new URL('../public/js/navigation.js', import.meta.url), 'utf8');
+  assert.ok(navSource.includes("params.set('foldable', '1')") && navSource.includes("params.get('foldable')"));
 });
 
 console.log('\nMarka hikayeleri & özellik rehberi');
-const brandSandbox = { window: {} };
-vm.runInNewContext(fs.readFileSync(new URL('../public/markalar.js', import.meta.url), 'utf8'), brandSandbox);
-const MD = brandSandbox.window.MarkalarData;
-const termSandbox = { window: {} };
-vm.runInNewContext(fs.readFileSync(new URL('../public/sozluk.js', import.meta.url), 'utf8'), termSandbox);
-const SD = termSandbox.window.SozlukData;
+const brandLoaded = await loadClientData('markalar.js', 'brands.json', 'MarkalarData');
+const MD = brandLoaded.data;
+const termLoaded = await loadClientData('sozluk.js', 'terms.json', 'SozlukData');
+const SD = termLoaded.data;
 
 test('marka hikayeleri bütünlüklü: katalogdaki tüm markalar + sektörden çekilenler var', () => {
   assert.ok(MD && Array.isArray(MD.BRANDS), 'MarkalarData yüklenemedi');
@@ -580,6 +614,31 @@ test('özellik rehberi bütünlüklü: terimler, kategoriler ve arama çalışı
   assert.equal(SD.filterTerms(SD.TERMS, { query: 'olmayan-terim-xyz' }).length, 0);
   const html = htmlFiles.find((f) => f.name === 'sozluk.html').html;
   assert.ok(html.includes('id="term-grid"') && html.includes('src="/sozluk.js"'));
+});
+
+test('sayfa verileri ayrı JSON dosyalarından yüklenir; JS dosyalarında gömülü kopya yok', () => {
+  assert.deepEqual(ED.MYTHS, mythLoaded.json.myths);
+  assert.deepEqual(ED.CATEGORIES, mythLoaded.json.categories);
+  assert.deepEqual(MD.BRANDS, brandLoaded.json.brands);
+  assert.deepEqual(MD.STATUSES, brandLoaded.json.statuses);
+  assert.deepEqual(SD.TERMS, termLoaded.json.terms);
+  assert.deepEqual(SD.CATEGORIES, termLoaded.json.categories);
+  for (const [file, marker] of [
+    ['efsaneler.js', 'gece-sarj'],
+    ['markalar.js', 'Güney Kore'],
+    ['sozluk.js', 'OLED / AMOLED'],
+  ]) {
+    const src = fs.readFileSync(new URL('../public/' + file, import.meta.url), 'utf8');
+    assert.equal(src.includes(marker), false, `${file} içinde gömülü veri kalmamalı`);
+  }
+});
+
+test('AI araçları marka verisini JSON dosyasından okur', () => {
+  const list = listBrands();
+  assert.equal(list.count, brandLoaded.json.brands.length);
+  const nokia = getBrandStory({ brand: 'nokia' });
+  assert.equal(nokia.name, 'Nokia');
+  assert.ok(nokia.story.length > 20);
 });
 
 console.log('\nTelefon modelleri (2020+) & anketler');
