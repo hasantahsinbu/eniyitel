@@ -6,7 +6,9 @@ import path from 'node:path';
 import os from 'node:os';
 import { PORT, HOST, PUBLIC_DIR, BRANDS, POPULAR_BRAND_COUNT } from './lib/config.js';
 import { PRIORITIES, PROFILES } from './lib/scoring.js';
-import { parseCriteria, recommend, getPhoneDetail } from './lib/pipeline.js';
+import { parseCriteria, recommend, getPhoneDetail, stopRecommendSession, getScanSessionStats } from './lib/pipeline.js';
+import { getAkakceSourceStatus } from './lib/akakce.js';
+import { getGsmSourceStatus } from './lib/gsmarena.js';
 import { listModels, startLiveRefresh, getLiveStatus } from './lib/models.js';
 import { getPollResults, castVote } from './lib/polls.js';
 import { getAiStatus, parseQueryWithAi, explainPhones, chatWithAi, checkRateLimit, AiError } from './lib/ai.js';
@@ -106,7 +108,9 @@ async function handleRecommend(req, res, url) {
   if (typeof res.flushHeaders === 'function') res.flushHeaders();
 
   let closed = false;
-  req.on('close', () => { closed = true; });
+  const markClosed = () => { if (!res.writableEnded) closed = true; };
+  res.on('close', markClosed);
+  req.on('aborted', markClosed);
   const emit = (event) => {
     if (closed || res.writableEnded) return;
     try {
@@ -117,7 +121,10 @@ async function handleRecommend(req, res, url) {
   };
 
   try {
-    const options = params.live != null && params.live !== '' ? { maxLive: Number(params.live) } : {};
+    const options = { shouldCancel: () => closed };
+    if (params.live != null && params.live !== '') options.maxLive = Number(params.live);
+    if (params.sessionId) options.sessionId = params.sessionId;
+    if (params.batch != null && params.batch !== '') options.batch = Number(params.batch);
     await recommend(criteria, emit, options);
   } catch (err) {
     console.error('[recommend] hata:', err);
@@ -226,6 +233,22 @@ async function handleRequest(req, res) {
     return;
   }
 
+  // Çalışan dalga taramasını güvenle durdur (sonuçlar kısmi olarak döner)
+  if (req.method === 'POST' && pathname === '/api/recommend/stop') {
+    let body;
+    try {
+      body = await readJsonBody(req, 4 * 1024);
+    } catch (err) {
+      json(res, err.status || 400, { error: err.status === 413 ? 'İstek çok büyük' : 'Geçersiz JSON' });
+      return;
+    }
+    const sessionId = String(body.sessionId || '').trim();
+    if (!sessionId) { json(res, 400, { error: 'sessionId gerekli' }); return; }
+    const stopped = stopRecommendSession(sessionId);
+    json(res, 200, { ok: true, stopped });
+    return;
+  }
+
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     json(res, 405, { error: 'Yalnızca GET destekleniyor' });
     return;
@@ -300,7 +323,32 @@ async function handleRequest(req, res) {
   }
 
   if (pathname === '/api/health') {
-    json(res, 200, { ok: true, time: Date.now() });
+    const gs = getGsmSourceStatus();
+    const akakceRaw = getAkakceSourceStatus();
+    const akakce = {
+      state: akakceRaw.cooldownRemainingMs > 0 ? 'cooldown' : 'ok',
+      ...akakceRaw,
+    };
+    const gsmState = gs.gsmarena.blocked && gs.reader.blocked
+      ? 'cooldown'
+      : gs.gsmarena.blocked ? 'reader-fallback' : 'ok';
+    const degraded = gsmState !== 'ok' || akakce.state !== 'ok';
+    json(res, 200, {
+      ok: true,
+      status: degraded ? 'degraded' : 'ok',
+      time: Date.now(),
+      uptimeSec: Math.round(process.uptime()),
+      sources: {
+        gsmarena: { state: gs.gsmarena.blocked ? 'cooldown' : 'ok', ...gs.gsmarena },
+        reader: { state: gs.reader.blocked ? 'cooldown' : 'ok', ...gs.reader },
+        // Uçtan uca GSMArena durumu: doğrudan erişim engelliyse okuyucu yedeği devrede
+        gsmarenaEffective: gsmState,
+        akakce,
+      },
+      inFlight: store.getInFlightStatus(),
+      scanSessions: getScanSessionStats(),
+      liveModels: getLiveStatus(),
+    });
     return;
   }
 

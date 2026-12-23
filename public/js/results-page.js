@@ -6,7 +6,7 @@ import { state } from './state.js';
 import { criteriaBudgetText, buildEditUrl, buildResultsUrl, parseCriteriaFromUrl } from './navigation.js';
 import { prioName } from './form-ui.js';
 import { renderList, syncCompareButtons, updateCompareBar, openCompareModal } from './render.js';
-import { startSearch } from './scan.js';
+import { startSearch, continueScan, stopScan } from './scan.js';
 import { initAiResults } from './ai.js';
 
 /** Sonuç sayfasının üstündeki "aranan kriterler" çubuğu + düzenleme bağlantıları. */
@@ -65,6 +65,11 @@ export function bindResultsEvents() {
   $('#scan-retry-btn')?.addEventListener('click', () => {
     if (state.scanning) return;
     startSearch(state.lastCriteria || parseCriteriaFromUrl());
+  });
+  $('#scan-stop')?.addEventListener('click', stopScan);
+  $('#scan-more-btn')?.addEventListener('click', () => {
+    if (state.scanning) return;
+    continueScan();
   });
 }
 

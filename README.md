@@ -47,6 +47,7 @@ cp .env.example .env
 | `AKAKCE_MIN_INTERVAL` | `280` | Akakçe istekleri arası en az aralık (ms) |
 | `READER_MIN_INTERVAL` | `3200` | `r.jina.ai` okuyucu istekleri arası en az aralık (ms) |
 | `MAX_LIVE_ENRICH` | `70` | Tek aramada canlı zenginleştirilecek en fazla model |
+| `LIVE_BATCH_SIZE` | `15` | Tek canlı tarama dalgasında sorgulanacak model sayısı; kalanı sonraki dalgalara kalır |
 
 Anahtar yoksa veya tüm modeller yanıt veremezse arayüz anlaşılır bir Türkçe mesaj gösterir ve normal arama formu kullanılmaya devam eder. AI hiçbir zaman puanlama sonuçlarını değiştirmez; yalnızca mevcut puanları ve kaynak verileri yorumlar.
 
@@ -55,6 +56,8 @@ Katalog kayıtları (`data/` klasörü) depoya dâhil olarak gelir; ancak bunlar
 - taranan modellerin fiyatları `force` ile her aramada Akakçe'den internetten çekilir; taze bir fiyat kaydı doğrudan sonuç olarak dönmez,
 - taranan modellerin eksik veya 14 günden eski teknik özellikleri GSMArena'dan (doğrudan ya da `r.jina.ai` okuyucu yedeğiyle) canlı çekilir; taze teknik özellikler hızlı skorlama için kullanılır,
 - JSON kayıtları ağ/rate-limit hatasında yedek olarak kullanılır. Canlı tarama daha yavaş sürebilir; taranacak model sayısı `MAX_LIVE_ENRICH` ile sınırlanır.
+- Arama **dalgalar hâlinde** ilerler: ilk dalga `LIVE_BATCH_SIZE` (varsayılan 15) modeli canlı tarar ve sonuçları hemen gösterir; kalan modeller sonuç ekranındaki **“Daha fazla model tara”** düğmesiyle aynı oturumdan sürdürülür. Tarama sırasında **“Taramayı Durdur”** o ana kadar bulunan sonuçları koruyarak dalgayı güvenle sonlandırır. Adaylar markalar arasında dönüşümlü sırayla taranır; bütçeye uygun fiyat ipucu olan modeller öne alınır.
+- Aynı marka/model için eşzamanlı istekler **single-flight** (`lib/singleflight.js`) ile tekilleştirilir; aynı anda gelen birden çok arama/istek upstream'e tek istek gider ve sonucu paylaşır. Sonuç sayfasındaki **Kaynak durumu** şeridi ve `/api/health` yanıtı GSMArena/Akakçe devre kesici durumunu ve uçuştaki istek sayılarını gösterir.
 
 **Modeller sayfası canlı veri:** `/modeller` açıldığında ve sunucu çalışırken 10 dakikada bir, marka listeleri arka planda internetten (GSMArena doğrudan ya da `r.jina.ai` okuyucu yedeğiyle) tazelenir; yeni modeller ve yeniden adlandırılan modeller (ör. `Fold Wide` → `Galaxy Z Fold8`) eski adlarıyla da aranabilir. Sayfadaki **“Canlı yenile”** düğmesi beklemeden tazeler; durum göstergesi güncelleme sırasında “Canlı GSMArena verileri güncelleniyor…” yazar. Model detayı açıldığında fiyat Akakçe'den, teknik özellikler GSMArena'dan her seferinde canlı çekilir; ağ hatasında son kayıt yedek kalır.
 
@@ -148,7 +151,8 @@ Her iki site de kısa süreli yoğun trafikte `429` döndürebilir. Bu yüzden:
 | Uç nokta | Açıklama |
 |---|---|
 | `GET /api/meta` | Markalar, profiller, öncelikler, bütçe aralıkları, katalog istatistikleri |
-| `GET /api/recommend?brands=samsung,apple&min=20000&max=35000&w={"camera":3,...}` | NDJSON akışı: `status`, `warn`, `candidates`, `hit`, `scan`, `results`, `done` olayları |
+| `GET /api/recommend?brands=samsung,apple&min=20000&max=35000&w={"camera":3,...}` | NDJSON akışı: `status`, `warn`, `candidates` (`sessionId` dâhil), `hit`, `scan`, `results` (`summary.sessionId`, `hasMore`, `remaining`, `stopped`, `nextBatch`), `done` olayları. `&batch=N` dalga boyunu, `&sessionId=...` sonraki dalgayı sürdürmeyi seçer |
+| `POST /api/recommend/stop` | `{ "sessionId": "..." }` → çalışan dalgayı durdurur; kısmi sonuç `results`/`done` olaylarıyla yayınlanır ve oturum kalan modeller için korunur |
 | `GET /api/phone/:id` | Tek telefonun tam detayı (özellik bölümleri, fiyat teklifleri, testler) |
 | `GET /api/models?since=2020` | 2020 ve sonrası tüm telefon modelleri; `?since=2010` efsane telefon anketi için 2010'dan itibaren tüm modelleri döndürür. Yanıt `live` alanında arka plan canlı yenileme durumunu taşır; `?refresh=1` (veya `?brand=samsung`) anında canlı tazeleme başlatır |
 | `GET /api/polls` | Anket tanımları ve oy sayıları |
@@ -157,11 +161,11 @@ Her iki site de kısa süreli yoğun trafikte `429` döndürebilir. Bu yüzden:
 | `POST /api/ai/parse` | `{ "query": "..." }` → doğrulanmış `{ criteria: { min, max, brands, foldable, profile, weights }, interpretation, model, source }` |
 | `POST /api/ai/explain` | `{ "phones": [...], "criteria": {...} }` → en fazla 3 telefon için `{ summaries: [{ id, summary, pros, cons }], model, source }` |
 | `POST /api/ai/chat` | `{ "messages": [{ "role": "user", "content": "..." }] }` → `{ answer, model, toolsUsed, phones }` |
-| `GET /api/health` | Sağlık kontrolü |
+| `GET /api/health` | Sağlık kontrolü: `ok`, `status` (`ok`/`degraded`), `sources` (GSMArena/okuyucu/Akakçe devre kesici ve istek sayaçları), `inFlight` (tekilleştirilen uçuştaki liste/fiyat/özellik istekleri), `scanSessions`, `liveModels` |
 
 AI uçları gövde boyutu (parse/chat 24 KB, explain 64 KB), IP başına istek sınırı ve sunucu tarafı önbellekle korunur; tüm AI hataları Türkçe mesaj ve `fallback: true` döndürür. Girdi metni en fazla 500 karakter, sohbet geçmişi en fazla 8 mesajdır; model yanıtı JSON doğrulamasından geçmeden kullanılmaz.
 
-`w` parametresi öncelik ağırlıklarının JSON'udur. `&foldable=1` yalnızca katlanabilir modelleri döndürür. `&live=N` ilk N adayın canlı taranmasını sınırlar (varsayılan `MAX_LIVE_ENRICH`); `&live=0` canlı taramayı kapatır ve hiçbir JSON kaydını sonuç olarak döndürmez.
+`w` parametresi öncelik ağırlıklarının JSON'udur. `&foldable=1` yalnızca katlanabilir modelleri döndürür. `&live=N` ilk N adayın canlı taranmasını sınırlar (varsayılan `MAX_LIVE_ENRICH`); `&live=0` canlı taramayı kapatır ve hiçbir JSON kaydını sonuç olarak döndürmez. `&batch=N` tek dalgadaki model sayısını belirler (varsayılan `LIVE_BATCH_SIZE`); `&sessionId=...` önceki yanıttaki oturumu sürdürür. Tarama oturumları 30 dakika boyunca ve en fazla 40 oturum olacak şekilde bellekte tutulur.
 
 ## Dosya yapısı
 
@@ -182,7 +186,8 @@ lib/
   features.js           Ham özelliklerden sayısal metrikler ve özetler
   scoring.js            Profiller, öncelikler, puanlama, gerekçe/uyarı üretimi
   store.js              Disk önbelleği (atomik JSON yazımı), telefon kaydı doğrulama, listeler, fiyat ve detay
-  pipeline.js           Arama akışı (NDJSON olayları) ve detay nesnesi
+  pipeline.js           Arama akışı (NDJSON olayları, dalga oturumları) ve detay nesnesi
+  singleflight.js       Aynı anahtara ait eşzamanlı istekleri tek promise'te birleştirme
 scripts/seed.js         Katalog ısıtma betiği
 test/smoke.mjs          Ağ gerektirmeyen doğrulama testleri (npm test)
 public/
@@ -204,7 +209,7 @@ public/
     form-ui.js          Bütçe, marka, profil ve yüzde öncelik arayüzü
     navigation.js       Form → sonuç URL'si, kriter ayrıştırma
     ai.js               AI doğal dil araması, sonuç/detay yorumları
-    scan.js             NDJSON tarama akışı + otomatik/elle yeniden deneme
+    scan.js             NDJSON tarama akışı, dalga devamı/durdurma, kaynak durumu + otomatik/elle yeniden deneme
     render.js           Sonuç listesi, karşılaştırma, modallar, detay görünümü
     results-page.js     Sonuç sayfası başlatma ve kriter çubuğu
     home.js             Ana sayfa / katlanabilir form başlatma

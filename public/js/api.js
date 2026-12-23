@@ -32,3 +32,10 @@ export async function loadDetail(id) {
   state.detailCache.set(id, data);
   return data;
 }
+
+/** Sunucu sağlık/kaynak durumu (küçük ve gizli bilgi içermez). */
+export async function fetchHealth() {
+  const res = await fetch('/api/health', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+  if (!res.ok) throw new Error('Sağlık bilgisi alınamadı (' + res.status + ')');
+  return res.json();
+}

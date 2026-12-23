@@ -131,9 +131,33 @@ function resultsSubtitle() {
   return `${parts.join(' <span class="sep">·</span> ')} <span class="sep">·</span> fiyatlar ${esc(fmtDate(lastUpdate))} itibarıyla`;
 }
 
+function renderMoreBar() {
+  const box = $('#results-more');
+  if (!box) return;
+  const s = state.summary || {};
+  const show = !!s.hasMore && !state.scanning && !!state.scan.sessionId;
+  box.classList.toggle('hidden', !show);
+  if (!show) return;
+  const remaining = Math.max(0, Number(s.remaining) || 0);
+  const next = Math.max(1, Math.min(Number(s.nextBatch) || Number(s.batchSize) || 15, remaining || 15));
+  const title = $('#results-more-title');
+  const text = $('#results-more-text');
+  const label = $('#scan-more-label');
+  if (title) title.textContent = s.stopped ? 'Tarama durduruldu' : 'Daha fazla model taranabilir';
+  if (text) {
+    const parts = [s.stopped ? 'Tarama senin isteğinle durduruldu' : null];
+    parts.push(`${fmtNum(s.scannedLive || 0)} model canlı tarandı`);
+    parts.push(`${fmtNum(remaining)} model kaldı`);
+    if (s.skipped) parts.push(`${fmtNum(s.skipped)} aday arama sınırının dışında`);
+    text.textContent = parts.filter(Boolean).join(' · ');
+  }
+  if (label) label.textContent = `Daha fazla model tara (+${fmtNum(next)})`;
+}
+
 export function renderResults() {
   const { items, summary } = state;
   $('#results-sub').innerHTML = resultsSubtitle();
+  renderMoreBar();
 
   const podium = $('#podium');
   const empty = $('#empty-state');

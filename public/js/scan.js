@@ -1,5 +1,5 @@
 /* ==========================================================================
-   En İyi Tel — canlı tarama akışı (NDJSON olayları, otomatik yeniden deneme)
+   En İyi Tel — canlı tarama akışı (NDJSON olayları, dalga devamı, durdurma, yeniden deneme)
    ========================================================================== */
 import { $, $$, esc, icon, tl, fmtNum, toast, scrollToEl } from './util.js';
 import {
@@ -8,9 +8,9 @@ import {
 import { resetAiExplainPanel } from './ai.js';
 import { updateCompareBar, renderResults } from './render.js';
 import { parseCriteriaFromUrl } from './navigation.js';
+import { fetchHealth } from './api.js';
 
-export function resetScanUI() {
-  state.scan = { stage: 'idle', done: 0, total: 0, candidates: 0, found: 0, warnings: [], hitIds: new Set() };
+function resetScanCardUI() {
   $('.scan-card').classList.remove('complete');
   $$('#scan-steps li').forEach((li) => li.classList.remove('active', 'done'));
   const bar = $('#scan-bar');
@@ -25,6 +25,66 @@ export function resetScanUI() {
   $('#scan-warnings').classList.add('hidden');
   $('#scan-warnings').innerHTML = '';
   $('#scan-retry')?.classList.add('hidden');
+  const actions = $('#scan-actions');
+  const stopBtn = $('#scan-stop');
+  actions?.classList.toggle('hidden', !state.scanning);
+  if (stopBtn) {
+    stopBtn.disabled = false;
+    stopBtn.classList.remove('hidden');
+    stopBtn.innerHTML = `${icon('x')}<span>Taramayı Durdur</span>`;
+  }
+}
+
+export function resetScanUI() {
+  state.scan = {
+    stage: 'idle', done: 0, total: 0, candidates: 0, found: 0, warnings: [], hitIds: new Set(),
+    sessionId: null, hasMore: false, remaining: 0, stopped: false,
+    stopRequested: false, stopSent: false, failed: false, continuation: false,
+  };
+  resetScanCardUI();
+}
+
+/** Aynı tarama oturumunun sonraki dalgası için tarama kartını sıfırlar; önceki sonuçlar korunur. */
+function prepareContinuationUI() {
+  state.scan.stage = 'idle';
+  state.scan.done = 0;
+  state.scan.found = 0;
+  state.scan.warnings = [];
+  state.scan.hitIds = new Set();
+  state.scan.stopped = false;
+  state.scan.stopRequested = false;
+  state.scan.stopSent = false;
+  state.scan.failed = false;
+  state.scan.continuation = true;
+  resetScanCardUI();
+}
+
+async function refreshSourceHealth() {
+  const el = $('#source-health');
+  if (!el) return;
+  try {
+    const h = await fetchHealth();
+    const src = h?.sources || {};
+    const ak = src.akakce || {};
+    const eff = src.gsmarenaEffective || 'ok';
+    const pills = [];
+    if (ak.state === 'cooldown' || Number(ak.cooldownRemainingMs) > 0) {
+      const mins = Math.max(1, Math.ceil((Number(ak.cooldownRemainingMs) || 0) / 60000));
+      pills.push(`<span class="src-pill warn">${icon('warn')} Akakçe geçici beklemede (${mins} dk)</span>`);
+    } else {
+      pills.push(`<span class="src-pill ok">${icon('check')} Akakçe canlı</span>`);
+    }
+    if (eff === 'reader-fallback') {
+      pills.push(`<span class="src-pill warn">${icon('warn')} GSMArena doğrudan sınırlı · okuyucu yedeği devrede</span>`);
+    } else if (eff === 'cooldown') {
+      pills.push(`<span class="src-pill warn">${icon('warn')} GSMArena geçici beklemede</span>`);
+    } else {
+      pills.push(`<span class="src-pill ok">${icon('check')} GSMArena canlı</span>`);
+    }
+    el.innerHTML = `<span class="src-health-label">Kaynak durumu</span>${pills.join('')}`;
+  } catch {
+    // Sağlık bilgisi kritik değil; sessizce yoksay
+  }
 }
 
 /** Sonuç sayfası açılır açılmaz URL'deki kriterlerle canlı taramayı başlatır. */
@@ -42,7 +102,7 @@ export async function startSearch(criteria, { retry = false } = {}) {
   state.weights = { ...c.weights };
 
   // sıfırla
-  const seq = ++state.searchSeq;
+  state.searchSeq++;
   state.scanning = true;
   state.items = [];
   state.summary = null;
@@ -56,6 +116,7 @@ export async function startSearch(criteria, { retry = false } = {}) {
   resetAiExplainPanel();
   $('#results').classList.add('hidden');
   $('#scan').classList.remove('hidden');
+  refreshSourceHealth();
 
   const params = new URLSearchParams();
   if (c.brands.length) params.set('brands', c.brands.join(','));
@@ -70,35 +131,7 @@ export async function startSearch(criteria, { retry = false } = {}) {
   state.controller = controller;
 
   try {
-    const res = await fetch('/api/recommend?' + params.toString(), {
-      signal: controller.signal,
-      headers: { Accept: 'application/x-ndjson' },
-    });
-    if (!res.ok || !res.body) throw new Error('Sunucu yanıtı: ' + res.status);
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buf = '';
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true });
-      let idx;
-      while ((idx = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, idx).trim();
-        buf = buf.slice(idx + 1);
-        if (!line) continue;
-        try {
-          handleEvent(JSON.parse(line));
-        } catch (err) {
-          console.warn('Olay ayrıştırılamadı', err);
-        }
-      }
-    }
-    if (buf.trim()) {
-      try { handleEvent(JSON.parse(buf)); } catch { /* yoksay */ }
-    }
-    if (state.scanning) finishScanWithoutDone();
+    await consumeStream('/api/recommend?' + params.toString(), controller);
   } catch (err) {
     if (err.name === 'AbortError') return;
     console.error(err);
@@ -107,8 +140,97 @@ export async function startSearch(criteria, { retry = false } = {}) {
   }
 }
 
+/** Sonuç ekranındaki "Daha fazla model tara" düğmesi: aynı oturumun sonraki dalgasını çalıştırır. */
+export async function continueScan() {
+  if (state.scanning) return;
+  const sessionId = state.scan.sessionId;
+  if (!sessionId) {
+    toast('Tarama oturumu sona erdi; aramayı yeniden başlat.');
+    return;
+  }
+  clearTimeout(state.scanRetryTimer);
+  state.scanRetryTimer = null;
+  state.scanRetryCount = 0;
+  state.scanning = true;
+  prepareContinuationUI();
+  resetAiExplainPanel();
+  $('#scan').classList.remove('hidden');
+  $('#results').classList.add('hidden');
+  updateCompareBar();
+  refreshSourceHealth();
+  scrollToEl($('#scan'));
+
+  if (state.controller) state.controller.abort();
+  const controller = new AbortController();
+  state.controller = controller;
+
+  try {
+    await consumeStream('/api/recommend?sessionId=' + encodeURIComponent(sessionId), controller, { continuation: true });
+  } catch (err) {
+    if (err.name === 'AbortError') return;
+    console.error(err);
+    state.scanning = false;
+    restorePreviousResults('Kalan modeller taranamadı; sonuçlar şu ana kadar taranan modelleri gösteriyor.');
+  }
+}
+
+async function consumeStream(url, controller, { continuation = false } = {}) {
+  const res = await fetch(url, {
+    signal: controller.signal,
+    headers: { Accept: 'application/x-ndjson' },
+  });
+  if (!res.ok || !res.body) throw new Error('Sunucu yanıtı: ' + res.status);
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let idx;
+    while ((idx = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, idx).trim();
+      buf = buf.slice(idx + 1);
+      if (!line) continue;
+      try {
+        handleEvent(JSON.parse(line));
+      } catch (err) {
+        console.warn('Olay ayrıştırılamadı', err);
+      }
+    }
+  }
+  if (buf.trim()) {
+    try { handleEvent(JSON.parse(buf)); } catch { /* yoksay */ }
+  }
+  if (state.scanning) {
+    if (continuation) restorePreviousResults('Bağlantı beklenmedik şekilde sona erdi; kalan modeller taranamadı.');
+    else finishScanWithoutDone();
+  }
+}
+
+function hideScanActions() {
+  $('#scan-actions')?.classList.add('hidden');
+  $('#scan-retry')?.classList.add('hidden');
+}
+
+function restorePreviousResults(message) {
+  state.scanning = false;
+  hideScanActions();
+  if (state.resultsReady) {
+    $('#scan').classList.add('hidden');
+    const results = $('#results');
+    results.classList.remove('hidden');
+    renderResults();
+    if (message) toast(message);
+  } else {
+    failScanWithRetry(message || 'Bağlantı beklenmedik şekilde sona erdi.');
+  }
+}
+
 function finishScanWithoutDone() {
   state.scanning = false;
+  hideScanActions();
   if (state.resultsReady) {
     $('#scan').classList.add('hidden');
     $('#results').classList.remove('hidden');
@@ -120,6 +242,7 @@ function finishScanWithoutDone() {
 }
 
 function failScan(message, { showRetry = false } = {}) {
+  hideScanActions();
   $('#scan-title').textContent = 'Tarama tamamlanamadı';
   $('#scan-message').textContent = message;
   $$('#scan-steps li').forEach((li) => li.classList.remove('active'));
@@ -168,6 +291,35 @@ function handleEvent(evt) {
   }
 }
 
+async function sendStopRequest() {
+  const sessionId = state.scan.sessionId;
+  if (!sessionId || state.scan.stopSent) return;
+  state.scan.stopSent = true;
+  try {
+    await fetch('/api/recommend/stop', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ sessionId }),
+    });
+  } catch (err) {
+    state.scan.stopSent = false;
+    console.warn('Durdurma isteği gönderilemedi', err);
+  }
+}
+
+/** Çalışan canlı taramayı güvenle durdurur; o ana kadar bulunan sonuçlar korunur. */
+export function stopScan() {
+  if (!state.scanning || state.scan.stopRequested) return;
+  state.scan.stopRequested = true;
+  const btn = $('#scan-stop');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `${icon('clock')}<span>Durduruluyor…</span>`;
+  }
+  if (state.scan.sessionId) sendStopRequest();
+  // Henüz aday listesi/sessionId gelmediyse candidates olayında istek gönderilir
+}
+
 function setStage(stage) {
   const idx = stage === 'done' ? 3 : Math.max(0, STAGE_ORDER.indexOf(stage));
   $$('#scan-steps li').forEach((li, i) => {
@@ -200,6 +352,12 @@ function onStatus(evt) {
       text: `${evt.progress.done} / ${evt.progress.total} marka`,
       indeterminate: false,
     });
+  } else if (evt.stage === 'enrich' && evt.progress && evt.progress.total) {
+    setProgress({
+      pct: (evt.progress.done / evt.progress.total) * 100,
+      text: `${evt.progress.done} / ${evt.progress.total} model`,
+      indeterminate: false,
+    });
   }
 }
 
@@ -214,12 +372,15 @@ function onWarn(evt) {
     shown.map((m) => `<div>${icon('warn')} ${esc(m)}</div>`).join('') +
     (extra > 0 ? `<div>+${extra} uyarı daha</div>` : '');
   box.classList.remove('hidden');
+  refreshSourceHealth();
 }
 
 function onCandidates(evt) {
   state.scan.candidates = evt.total || 0;
+  if (evt.sessionId) state.scan.sessionId = evt.sessionId;
+  if (state.scan.stopRequested && !state.scan.stopSent) sendStopRequest();
   $('#scan-message').textContent = `${evt.message || ''} Şimdi fiyatlar ve teknik özellikler kontrol ediliyor…`.trim();
-  setProgress({ pct: 100, text: `${fmtNum(evt.total)} aday`, indeterminate: false });
+  setProgress({ pct: 0, text: `${fmtNum(evt.total)} aday`, indeterminate: false });
 }
 
 function onHit(evt) {
@@ -242,6 +403,8 @@ function onScan(evt) {
   const st = SCAN_STATUS[evt.status] || ['kontrol edildi', ''];
   const now = $('#scan-now-text');
   now.innerHTML = `${esc(evt.name)} <span class="now-status ${st[1]}">— ${esc(st[0])}</span>`;
+  state.scan.done = evt.done || 0;
+  state.scan.total = evt.total || 0;
   setProgress({
     pct: evt.total ? (evt.done / evt.total) * 100 : 0,
     text: `${evt.done} / ${evt.total} model`,
@@ -249,27 +412,58 @@ function onScan(evt) {
   });
 }
 
+function reconcileCompare() {
+  if (!state.compare.size) return;
+  const byId = new Map(state.items.map((it) => [String(it.id), it]));
+  for (const id of [...state.compare.keys()]) {
+    const it = byId.get(String(id));
+    if (it) state.compare.set(String(id), it);
+    else state.compare.delete(String(id));
+  }
+}
+
 function onResults(evt) {
   state.items = Array.isArray(evt.items) ? evt.items : [];
   state.summary = evt.summary || null;
   state.resultsReady = true;
   state.listLimit = 24;
+  if (state.summary?.sessionId) state.scan.sessionId = state.summary.sessionId;
+  reconcileCompare();
   renderResults();
 }
 
 function onDone(evt) {
+  if (state.scan.failed) return;
   state.scanning = false;
+  hideScanActions();
   if (evt.summary) state.summary = evt.summary;
   const s = state.summary || {};
+  if (s.sessionId) state.scan.sessionId = s.sessionId;
+  state.scan.hasMore = !!s.hasMore;
+  state.scan.remaining = s.remaining || 0;
+  state.scan.stopped = !!s.stopped;
   setStage('done');
   $('.scan-card').classList.add('complete');
   setProgress({ pct: 100, text: '', indeterminate: false });
-  $('#scan-title').textContent = s.eligible > 0 ? `${s.eligible} uygun telefon bulundu!` : 'Tarama tamamlandı';
-  $('#scan-message').textContent = s.eligible > 0
-    ? `${s.scannedLive || 0} model internetten canlı tarandı${s.cachedHits ? `, ${s.cachedHits} model ağ hatası nedeniyle son kayıttan tamamlandı` : ''}. En iyi eşleşmeler hazırlanıyor…`
-    : 'Kriterlere uyan bir model çıkmadı; önerileri birazdan göstereceğiz.';
+
+  let title;
+  let message;
+  if (s.stopped) {
+    title = 'Tarama durduruldu';
+    message = `${s.scannedLive || 0} model canlı tarandı${s.remaining ? `, ${s.remaining} model taranmadı` : ''}. Aşağıda şu ana kadar bulunan sonuçlar var.`;
+  } else if (s.hasMore) {
+    title = s.eligible > 0 ? `${s.eligible} uygun telefon bulundu` : 'İlk dalga tamamlandı';
+    message = `${s.scannedLive || 0} model internetten canlı tarandı; ${s.remaining} model daha var. Daha iyi eşleşmeler için “Daha fazla model tara” düğmesini kullanabilirsin.`;
+  } else {
+    title = s.eligible > 0 ? `${s.eligible} uygun telefon bulundu!` : 'Tarama tamamlandı';
+    message = s.eligible > 0
+      ? `${s.scannedLive || 0} model internetten canlı tarandı${s.cachedHits ? `, ${s.cachedHits} model ağ hatası nedeniyle son kayıttan tamamlandı` : ''}. En iyi eşleşmeler hazırlanıyor…`
+      : 'Kriterlere uyan bir model çıkmadı; önerileri birazdan göstereceğiz.';
+  }
+  $('#scan-title').textContent = title;
+  $('#scan-message').textContent = message;
   const now = $('#scan-now-text');
-  now.textContent = 'Tamamlandı';
+  now.textContent = s.stopped ? 'Durduruldu' : s.hasMore ? 'Dalga tamamlandı' : 'Tamamlandı';
   const seq = state.searchSeq;
   setTimeout(() => {
     if (seq !== state.searchSeq) return; // bu arada yeni bir arama başladıysa karışma
@@ -278,10 +472,17 @@ function onDone(evt) {
     results.classList.remove('hidden');
     renderResults();
     scrollToEl(results);
+    refreshSourceHealth();
   }, 520);
 }
 
 function onServerError(evt) {
+  state.scan.failed = true;
   state.scanning = false;
-  failScanWithRetry(evt.message || 'Sunucu tarafında bir hata oluştu.');
+  const message = evt.message || 'Sunucu tarafında bir hata oluştu.';
+  if (state.scan.continuation && state.resultsReady) {
+    restorePreviousResults(message);
+    return;
+  }
+  failScanWithRetry(message);
 }

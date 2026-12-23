@@ -5,13 +5,14 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { matchOffers, parseVariant, priceQueries } from '../lib/akakce.js';
+import { matchOffers, parseVariant, priceQueries, getAkakceSourceStatus } from '../lib/akakce.js';
 import { parseAkakceSearch } from '../lib/akakce.js';
 import { chipsetScore, analyzeBattery, analyzeSoftware, analyzeCamera } from '../lib/features.js';
 import { scorePool, resolveWeights, PROFILES } from '../lib/scoring.js';
 import { isFoldableName, foldableType } from '../lib/foldables.js';
-import { parseListingMarkdown, parseProductMarkdown, classifyListingKind } from '../lib/gsmarena.js';
-import { parseCriteria } from '../lib/pipeline.js';
+import { parseListingMarkdown, parseProductMarkdown, classifyListingKind, getGsmSourceStatus } from '../lib/gsmarena.js';
+import { singleFlight } from '../lib/singleflight.js';
+import { parseCriteria, interleaveTasksByBrand, stopRecommendSession, getScanSessionStats } from '../lib/pipeline.js';
 import { listModels } from '../lib/models.js';
 import { POLLS, POLL_CATEGORIES, applyVote, buildPollPayload } from '../lib/polls.js';
 import { BRANDS } from '../lib/config.js';
@@ -124,6 +125,7 @@ test('.env.example kodda kullanılan tüm ortam değişkenlerini listeler', () =
     'AI_PARSE_CACHE_MINUTES', 'AI_EXPLAIN_CACHE_HOURS', 'AI_RATE_LIMIT_PER_10MIN',
     'AI_USAGE_DISABLED', 'AI_USAGE_FILE', 'PORT', 'HOST', 'DATA_DIR',
     'GSM_MIN_INTERVAL', 'GSM_RETRIES', 'AKAKCE_MIN_INTERVAL', 'READER_MIN_INTERVAL', 'MAX_LIVE_ENRICH',
+    'LIVE_BATCH_SIZE',
   ];
   for (const key of expected) assert.ok(keys.has(key), `.env.example eksik: ${key}`);
 });
@@ -461,6 +463,72 @@ test('tarama başarısız olunca otomatik yeniden denenir ve elle Yeniden Tara d
   assert.ok(scanSource.includes('failScanWithRetry'), 'Yeniden deneme fonksiyonu yok');
   assert.ok(scanSource.includes('startSearch(state.lastCriteria, { retry: true })'), 'Otomatik yeniden başlatma çağrısı yok');
 });
+test('canlı tarama: dalga devamı, durdurma ve kaynak sağlığı arayüzleri mevcut', () => {
+  const html = htmlFiles.find((f) => f.name === 'sonuclar.html').html;
+  for (const id of ['scan-stop', 'scan-actions', 'scan-more-btn', 'results-more', 'source-health']) {
+    assert.ok(html.includes(`id="${id}"`), `sonuclar.html eksik: #${id}`);
+  }
+  const scanSource = fs.readFileSync(new URL('../public/js/scan.js', import.meta.url), 'utf8');
+  for (const marker of ['continueScan', 'stopScan', 'sessionId', '/api/recommend/stop', 'refreshSourceHealth', 'prepareContinuationUI']) {
+    assert.ok(scanSource.includes(marker), `scan.js eksik: ${marker}`);
+  }
+  const serverSrc = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.ok(serverSrc.includes("'/api/recommend/stop'") && serverSrc.includes('stopRecommendSession'), 'durdurma ucu yok');
+  assert.ok(serverSrc.includes('getAkakceSourceStatus') && serverSrc.includes('getGsmSourceStatus'), 'health kaynak durumu yok');
+  const pipeSrc = fs.readFileSync(new URL('../lib/pipeline.js', import.meta.url), 'utf8');
+  assert.ok(pipeSrc.includes('SCAN_SESSIONS') && pipeSrc.includes('options.sessionId') && pipeSrc.includes('LIVE_BATCH_SIZE'), 'oturum/dalga altyapısı yok');
+  const storeSrc = fs.readFileSync(new URL('../lib/store.js', import.meta.url), 'utf8');
+  assert.ok(storeSrc.includes('singleFlight') && storeSrc.includes('getInFlightStatus'), 'single-flight katmanı yok');
+});
+
+await testAsync('tekilleştirme: eşzamanlı aynı anahtar tek işte birleşir, bitince temizlenir, hata sonrası yeniden dener', async () => {
+  const map = new Map();
+  let calls = 0;
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const job = () => { calls++; return gate.then(() => 'ok'); };
+  const p1 = singleFlight(map, 'a', job);
+  const p2 = singleFlight(map, 'a', job);
+  assert.equal(p1, p2);
+  assert.equal(map.size, 1);
+  await Promise.resolve();
+  assert.equal(calls, 1);
+  release();
+  assert.equal(await p1, 'ok');
+  assert.equal(await p2, 'ok');
+  assert.equal(map.size, 0, 'iş bitince kayıt temizlenmeli');
+  await singleFlight(map, 'a', async () => { calls++; return 'again'; });
+  assert.equal(calls, 2);
+  assert.equal(map.size, 0);
+  await assert.rejects(() => singleFlight(map, 'fail', async () => { throw new Error('boom'); }), /boom/);
+  assert.equal(map.size, 0, 'hata sonrası da kayıt temizlenmeli');
+});
+
+test('aday sıralaması markalar arasında dönüşümlü ilerler', () => {
+  const tasks = [
+    { phone: { id: '1', maker: 'samsung' } },
+    { phone: { id: '2', maker: 'samsung' } },
+    { phone: { id: '3', maker: 'samsung' } },
+    { phone: { id: '4', maker: 'apple' } },
+    { phone: { id: '5', maker: 'apple' } },
+    { phone: { id: '6', maker: 'xiaomi' } },
+  ];
+  assert.deepEqual(interleaveTasksByBrand(tasks).map((t) => t.phone.id), ['1', '4', '6', '2', '5', '3']);
+  assert.equal(interleaveTasksByBrand([]).length, 0);
+});
+
+test('kaynak sağlığı ve tarama oturumu durumu ağsız güvenli döner', () => {
+  const gs = getGsmSourceStatus();
+  assert.equal(typeof gs.gsmarena.blocked, 'boolean');
+  assert.equal(typeof gs.reader.blocked, 'boolean');
+  assert.ok(gs.gsmarena.requests >= 0 && gs.reader.requests >= 0);
+  const ak = getAkakceSourceStatus();
+  assert.equal(typeof ak.cooldownRemainingMs, 'number');
+  assert.ok(ak.requests >= 0 && ak.rateLimits >= 0);
+  assert.equal(stopRecommendSession('olmayan-oturum'), false);
+  assert.ok(getScanSessionStats().active >= 0);
+});
+
 test('efsane verisi bütünlüklü: benzersiz kimlik, geçerli kategori/sonuç, zorunlu alanlar', () => {
   assert.ok(ED && Array.isArray(ED.MYTHS), 'EfsanelerData yüklenemedi');
   assert.ok(ED.MYTHS.length >= 40, `beklenen en az 40 efsane, bulunan ${ED.MYTHS.length}`);

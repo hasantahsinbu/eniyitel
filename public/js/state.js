@@ -29,7 +29,11 @@ export const state = {
   searchSeq: 0,
   scanRetryCount: 0,
   scanRetryTimer: null,
-  scan: { stage: 'idle', done: 0, total: 0, candidates: 0, found: 0, warnings: [], hitIds: new Set() },
+  scan: {
+    stage: 'idle', done: 0, total: 0, candidates: 0, found: 0, warnings: [], hitIds: new Set(),
+    sessionId: null, hasMore: false, remaining: 0, stopped: false,
+    stopRequested: false, stopSent: false, failed: false, continuation: false,
+  },
   aiStatus: null,
   aiParseBusy: false,
   aiTopBusy: false,
