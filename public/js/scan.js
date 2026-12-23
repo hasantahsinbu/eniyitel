@@ -266,7 +266,7 @@ function onDone(evt) {
   setProgress({ pct: 100, text: '', indeterminate: false });
   $('#scan-title').textContent = s.eligible > 0 ? `${s.eligible} uygun telefon bulundu!` : 'Tarama tamamlandı';
   $('#scan-message').textContent = s.eligible > 0
-    ? `${s.scannedLive || 0} model canlı tarandı, ${s.fromCache || 0} model önbellekten geldi. En iyi eşleşmeler hazırlanıyor…`
+    ? `${s.scannedLive || 0} model internetten canlı tarandı${s.cachedHits ? `, ${s.cachedHits} model ağ hatası nedeniyle son kayıttan tamamlandı` : ''}. En iyi eşleşmeler hazırlanıyor…`
     : 'Kriterlere uyan bir model çıkmadı; önerileri birazdan göstereceğiz.';
   const now = $('#scan-now-text');
   now.textContent = 'Tamamlandı';

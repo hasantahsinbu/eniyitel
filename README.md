@@ -50,12 +50,13 @@ cp .env.example .env
 
 Anahtar yoksa veya tüm modeller yanıt veremezse arayüz anlaşılır bir Türkçe mesaj gösterir ve normal arama formu kullanılmaya devam eder. AI hiçbir zaman puanlama sonuçlarını değiştirmez; yalnızca mevcut puanları ve kaynak verileri yorumlar.
 
-Katalog önbelleği (`data/` klasörü) depoya dâhil olarak gelir; bu sayede çoğu arama saniyeler içinde sonuçlanır. Yine de her aramada:
-- marka listeleri 12 saatten eskiyse GSMArena'dan yenilenir,
-- fiyatı 12 saatten eski modellerin fiyatı Akakçe'den canlı kontrol edilir,
-- yeni çıkan modeller ve eksik kayıtlar canlı taranır.
+Katalog kayıtları (`data/` klasörü) depoya dâhil olarak gelir; ancak bunlar kaynak değil, hız/yedek katmanıdır. Her aramada:
+- marka listeleri açılışta ve 10 dakikada bir GSMArena'dan internetten tazelenir; süresi dolmuş liste arama sırasında canlı çekilir,
+- taranan modellerin fiyatları `force` ile her aramada Akakçe'den internetten çekilir; taze bir fiyat kaydı doğrudan sonuç olarak dönmez,
+- taranan modellerin eksik veya 14 günden eski teknik özellikleri GSMArena'dan (doğrudan ya da `r.jina.ai` okuyucu yedeğiyle) canlı çekilir; taze teknik özellikler hızlı skorlama için kullanılır,
+- JSON kayıtları ağ/rate-limit hatasında yedek olarak kullanılır. Canlı tarama daha yavaş sürebilir; taranacak model sayısı `MAX_LIVE_ENRICH` ile sınırlanır.
 
-**Modeller sayfası canlı veri:** `/modeller` açıldığında ve sunucu çalışırken 10 dakikada bir, marka listeleri arka planda internetten (GSMArena doğrudan ya da `r.jina.ai` okuyucu yedeğiyle) tazelenir; yeni modeller ve yeniden adlandırılan modeller (ör. `Fold Wide` → `Galaxy Z Fold8`) eski adlarıyla da aranabilir. Sayfadaki **“Canlı yenile”** düğmesi beklemeden tazeler; durum göstergesi güncelleme sırasında “Canlı GSMArena verileri güncelleniyor…” yazar. Model detayı açıldığında eksik veya 3 günden eski teknik özellikler de internetten canlı çekilir.
+**Modeller sayfası canlı veri:** `/modeller` açıldığında ve sunucu çalışırken 10 dakikada bir, marka listeleri arka planda internetten (GSMArena doğrudan ya da `r.jina.ai` okuyucu yedeğiyle) tazelenir; yeni modeller ve yeniden adlandırılan modeller (ör. `Fold Wide` → `Galaxy Z Fold8`) eski adlarıyla da aranabilir. Sayfadaki **“Canlı yenile”** düğmesi beklemeden tazeler; durum göstergesi güncelleme sırasında “Canlı GSMArena verileri güncelleniyor…” yazar. Model detayı açıldığında fiyat Akakçe'den, teknik özellikler GSMArena'dan her seferinde canlı çekilir; ağ hatasında son kayıt yedek kalır.
 
 ### Render dağıtımı ve kalıcı veri
 
@@ -160,7 +161,7 @@ Her iki site de kısa süreli yoğun trafikte `429` döndürebilir. Bu yüzden:
 
 AI uçları gövde boyutu (parse/chat 24 KB, explain 64 KB), IP başına istek sınırı ve sunucu tarafı önbellekle korunur; tüm AI hataları Türkçe mesaj ve `fallback: true` döndürür. Girdi metni en fazla 500 karakter, sohbet geçmişi en fazla 8 mesajdır; model yanıtı JSON doğrulamasından geçmeden kullanılmaz.
 
-`w` parametresi öncelik ağırlıklarının JSON'udur. `&foldable=1` yalnızca katlanabilir modelleri döndürür. Geliştirme için `&live=0` canlı taramayı kapatır (yalnızca önbellek).
+`w` parametresi öncelik ağırlıklarının JSON'udur. `&foldable=1` yalnızca katlanabilir modelleri döndürür. `&live=N` ilk N adayın canlı taranmasını sınırlar (varsayılan `MAX_LIVE_ENRICH`); `&live=0` canlı taramayı kapatır ve hiçbir JSON kaydını sonuç olarak döndürmez.
 
 ## Dosya yapısı
 

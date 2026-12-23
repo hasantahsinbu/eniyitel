@@ -20,7 +20,7 @@ export function renderSourceStats(meta, stats) {
   if (!wrap || !stats) return;
   const tiles = [
     [fmtNum(stats.catalogPhones), 'taranan telefon kaydı'],
-    [fmtNum(stats.withPrice), 'canlı fiyatlı model'],
+    [fmtNum(stats.withPrice), 'fiyat bilgisi olan model'],
     [fmtNum(stats.withSpecs), 'teknik özellikli model'],
     [fmtNum(stats.lists), 'marka listesi'],
     [stats.lastPriceAt ? fmtShortDate(stats.lastPriceAt) : '—', 'son fiyat kontrolü'],
