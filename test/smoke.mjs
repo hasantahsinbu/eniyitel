@@ -18,6 +18,8 @@ import { POLLS, POLL_CATEGORIES, applyVote, buildPollPayload } from '../lib/poll
 import { BRANDS } from '../lib/config.js';
 import { validatePhoneEntry } from '../lib/store.js';
 import { slugifyPhoneName, phonePath, parsePhonePath } from '../lib/phone-url.js';
+import { normalizePriceHistory, appendPricePoint, summarizePriceHistory, renderPriceHistorySvg, PRICE_HISTORY_MAX, PRICE_HISTORY_SAME_PRICE_MS } from '../lib/price-history.js';
+import * as Watch from '../public/js/watchlist.js';
 import { buildPhoneSeo, renderPhonePage, renderPhoneNotFound, renderRobotsTxt, renderSitemapXml } from '../lib/phone-page.js';
 import { listBrands, getBrandStory } from '../lib/ai-tools.js';
 import {
@@ -1291,6 +1293,272 @@ await testAsync('AI ağ hatası/erişim hatası kullanıcıya Türkçe ve yedekl
     resetAiState();
     restoreAiEnv(snap);
   }
+});
+
+
+console.log('\nFiyat geçmişi & izleme listesi');
+
+test('fiyat geçmişi normalizasyonu geçersizleri atar, sıralar, tekilleştirir ve sınırlar', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const t = 1_700_000_000_000;
+  const raw = [
+    { t: t + 3000, price: 90000, offerCount: 5 },
+    { t: t + 1000, price: 100000 },
+    { t: t + 2000, price: 0 },
+    { t: 'x', price: 50000 },
+    { t: t + 3000, price: 88000, offerCount: 9 },
+    { t: t + 4000, price: 999 },
+    null,
+  ];
+  const out = normalizePriceHistory(raw);
+  assert.deepEqual(out, [
+    { t: t + 1000, price: 100000, offerCount: 0 },
+    { t: t + 3000, price: 88000, offerCount: 9 },
+  ]);
+  assert.equal(normalizePriceHistory([{ t: t + DAY, price: 90000 }, { t, price: 100000 }], 1).length, 1);
+  assert.equal(normalizePriceHistory('bozuk').length, 0);
+});
+
+test('fiyat geçmişine ekleme aynı fiyatı 24 saat içinde tekilleştirir, günlük süreklilikte nokta açar', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const HOUR = 60 * 60 * 1000;
+  const t = 1_700_000_000_000;
+
+  const seeded = appendPricePoint([], { t: t + DAY, price: 90000, offerCount: 4 }, {
+    previousPrice: 95000, previousAt: t, previousOfferCount: 2,
+  });
+  assert.equal(seeded.length, 2);
+  assert.deepEqual(seeded[0], { t, price: 95000, offerCount: 2 });
+  assert.deepEqual(seeded[1], { t: t + DAY, price: 90000, offerCount: 4 });
+
+  let h = [{ t, price: 90000, offerCount: 2 }];
+  h = appendPricePoint(h, { t: t + 2 * HOUR, price: 90000, offerCount: 6 });
+  assert.equal(h.length, 1);
+  assert.equal(h[0].offerCount, 6);
+  assert.ok(PRICE_HISTORY_SAME_PRICE_MS === DAY);
+
+  h = appendPricePoint(h, { t: t + DAY + HOUR, price: 90000, offerCount: 3 });
+  assert.equal(h.length, 2);
+  assert.equal(h[1].t, t + DAY + HOUR);
+
+  h = appendPricePoint(h, { t: t + DAY + 2 * HOUR, price: 85000, offerCount: 7 });
+  assert.equal(h.length, 3);
+  assert.equal(h[2].price, 85000);
+
+  let capped = [];
+  for (let i = 0; i < 8; i++) {
+    capped = appendPricePoint(capped, { t: t + i * 2 * DAY, price: 90000 + i * 1000, offerCount: 1 }, { maxPoints: 3 });
+  }
+  assert.equal(capped.length, 3);
+  assert.equal(capped[0].price, 95000);
+  assert.equal(capped[2].price, 97000);
+  assert.equal(PRICE_HISTORY_MAX, 180);
+});
+
+test('fiyat geçmişi özeti güncel/en düşük/en yüksek/ortalama ve yön hesaplar', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const t = 1_700_000_000_000;
+  const empty = summarizePriceHistory([]);
+  assert.equal(empty.count, 0);
+  assert.equal(empty.current, null);
+  assert.equal(empty.direction, 'flat');
+
+  const summary = summarizePriceHistory([
+    { t, price: 100000, offerCount: 3 },
+    { t: t + DAY, price: 90000, offerCount: 5 },
+    { t: t + 2 * DAY, price: 95000, offerCount: 4 },
+  ], { currentPrice: 95000, currentAt: t + 2 * DAY });
+  assert.equal(summary.count, 3);
+  assert.equal(summary.current, 95000);
+  assert.equal(summary.first.price, 100000);
+  assert.equal(summary.lowest.price, 90000);
+  assert.equal(summary.highest.price, 100000);
+  assert.equal(summary.average, 95000);
+  assert.equal(summary.change, -5000);
+  assert.equal(summary.direction, 'down');
+  assert.equal(summary.changePct, -5);
+  assert.equal(summary.spanDays, 2);
+  assert.equal(summary.updatedAt, t + 2 * DAY);
+
+  const appended = summarizePriceHistory([{ t, price: 100000 }], { currentPrice: 105000, currentAt: t + DAY });
+  assert.equal(appended.count, 2);
+  assert.equal(appended.direction, 'up');
+  assert.equal(appended.change, 5000);
+  assert.equal(summarizePriceHistory([], { currentPrice: 89000, currentAt: t }).direction, 'flat');
+});
+
+test('fiyat geçmişi SVG grafiği iki noktadan itibaren üretilir, etiketi kaçışlar', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const t = 1_700_000_000_000;
+  assert.equal(renderPriceHistorySvg([]), '');
+  assert.equal(renderPriceHistorySvg([{ t, price: 90000 }]), '');
+  const summary = summarizePriceHistory([
+    { t, price: 100000 },
+    { t: t + 2 * DAY, price: 95000 },
+    { t: t + 4 * DAY, price: 98000 },
+  ]);
+  const svg = renderPriceHistorySvg(summary, { label: 'A"<b>x</b>' });
+  assert.ok(svg.startsWith('<svg class="price-chart"'));
+  assert.ok(svg.includes('data-price-chart'));
+  assert.ok(svg.includes('role="img"'));
+  assert.ok(svg.includes('class="ph-line"'));
+  assert.ok(svg.includes('class="ph-dot ph-dot-last"'));
+  assert.ok(svg.includes('<title>'));
+  assert.ok(svg.includes('aria-label="A&quot;&lt;b&gt;x&lt;/b&gt;"'));
+  assert.equal(svg.includes('<b>x</b>'), false);
+  assert.equal((svg.match(/<circle class="ph-dot/g) || []).length, 3);
+  assert.ok(svg.includes('100.000 ₺') && svg.includes('98.000 ₺'));
+});
+
+test('telefon sayfası fiyat geçmişi grafiği, istatistikleri ve izleme düğmesini basar', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const t = Date.UTC(2026, 11, 15);
+  const base = phoneFixture();
+  const summary = summarizePriceHistory([
+    { t, price: 129999, offerCount: 6 },
+    { t: t + 2 * DAY, price: 119999, offerCount: 12 },
+    { t: t + 4 * DAY, price: 124999, offerCount: 9 },
+  ], { currentPrice: base.price.bestPrice, currentAt: base.price.fetchedAt });
+  const history = { ...summary, svg: renderPriceHistorySvg(summary) };
+  const html = renderPhonePage({ ...base, priceHistory: history }, { siteUrl: 'https://eniyitel.example' });
+  assert.ok(html.includes('id="fiyat-gecmisi"'));
+  assert.ok(html.includes('Fiyat geçmişi'));
+  assert.ok(html.includes('data-price-chart'));
+  assert.ok(html.includes('En düşük'));
+  assert.ok(html.includes('Ortalama'));
+  assert.ok(html.includes('119.999 ₺'));
+  assert.ok(html.includes('İlk kayda göre'));
+  assert.ok(html.includes('data-action="watch"'));
+  assert.ok(html.includes('data-watch-label'));
+  assert.ok(html.includes('data-id="14934"'));
+  assert.ok(html.includes('/js/watchlist-global.js'));
+  assert.ok(html.includes('href="/izleme.html"'));
+  assert.ok(html.includes('İzleme Listem'));
+  assert.ok(html.includes('id="i-watch"') && html.includes('id="i-chart"'));
+  assert.ok(html.includes('data-watch-count'));
+
+  const noHistory = renderPhonePage(base, { siteUrl: 'https://eniyitel.example' });
+  assert.equal(noHistory.includes('id="fiyat-gecmisi"'), false);
+});
+
+test('izleme listesi yardımcıları localStorage ekle/çıkar/güncelle/sınır ve bozuk veriyi yönetir', () => {
+  const map = new Map();
+  const fakeStorage = {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => { map.set(k, String(v)); },
+    removeItem: (k) => { map.delete(k); },
+    clear: () => { map.clear(); },
+  };
+  const prev = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { value: fakeStorage, configurable: true, writable: true });
+  try {
+    assert.deepEqual(Watch.loadWatchlist(), []);
+    assert.equal(Watch.watchlistCount(), 0);
+
+    fakeStorage.setItem(Watch.WATCHLIST_STORAGE_KEY, JSON.stringify([
+      { id: '14934', name: 'Apple iPhone 18 Pro', price: 119999, offerCount: 12 },
+      { id: '14934', name: 'Kopya' },
+      { id: 'abc', name: 'Geçersiz' },
+      null,
+    ]));
+    const loaded = Watch.loadWatchlist();
+    assert.equal(loaded.length, 1);
+    assert.equal(loaded[0].name, 'Apple iPhone 18 Pro');
+    assert.equal(loaded[0].price, 119999);
+    assert.equal(loaded[0].offerCount, 12);
+    assert.equal(loaded[0].path, '/telefon/apple-iphone-18-pro-14934');
+
+    fakeStorage.setItem(Watch.WATCHLIST_STORAGE_KEY, '{bozuk json');
+    assert.deepEqual(Watch.loadWatchlist(), []);
+
+    const added = Watch.addToWatchlist({
+      id: '14934', name: 'Apple iPhone 18 Pro', makerName: 'Apple',
+      image: 'https://fdn2.gsmarena.com/vv/bigpic/x.jpg', price: '119999', offerCount: '12',
+    });
+    assert.equal(added.ok, true);
+    assert.equal(added.watched, true);
+    assert.equal(added.added, true);
+    assert.equal(Watch.watchlistCount(), 1);
+    assert.equal(Watch.isWatched('14934'), true);
+
+    const again = Watch.addToWatchlist({ id: '14934', name: 'Apple iPhone 18 Pro' });
+    assert.equal(again.ok, true);
+    assert.equal(again.added, false);
+    assert.equal(Watch.watchlistCount(), 1);
+
+    const before = Watch.loadWatchlist()[0];
+    assert.equal(Watch.updateWatchlistItem('14934', { price: 110000 }), true);
+    const after = Watch.loadWatchlist()[0];
+    assert.equal(after.price, 110000);
+    assert.equal(after.name, before.name);
+    assert.equal(after.addedAt, before.addedAt);
+
+    const removed = Watch.toggleWatchlist({ id: '14934', name: 'Apple iPhone 18 Pro' });
+    assert.equal(removed.watched, false);
+    assert.equal(Watch.watchlistCount(), 0);
+
+    Watch.addToWatchlist({ id: '123', name: 'Test', image: 'javascript:alert(1)', path: '/guvenli' });
+    const safe = Watch.loadWatchlist()[0];
+    assert.equal(safe.image, '');
+    assert.equal(safe.path, '/guvenli');
+
+    for (let i = 0; i < Watch.WATCHLIST_MAX + 3; i++) {
+      Watch.addToWatchlist({ id: String(1000 + i), name: 'Telefon ' + i });
+    }
+    assert.equal(Watch.watchlistCount(), Watch.WATCHLIST_MAX);
+    const overflow = Watch.addToWatchlist({ id: '999999', name: 'Fazla Telefon' });
+    assert.equal(overflow.ok, false);
+    assert.equal(overflow.limit, true);
+
+    const activeBtn = Watch.buildWatchButton({ id: '1000', name: 'Telefon 0' }, { variant: 'mini' });
+    assert.ok(activeBtn.includes('btn-watch active'));
+    assert.ok(activeBtn.includes('data-action="watch"'));
+    assert.ok(activeBtn.includes('aria-pressed="true"'));
+    assert.ok(activeBtn.includes('İzlemede'));
+    assert.ok(activeBtn.includes('data-id="1000"'));
+    const passiveBtn = Watch.buildWatchButton({ id: '555', name: 'Yeni' }, { variant: 'icon' });
+    assert.ok(passiveBtn.includes('icon-btn btn-watch'));
+    assert.ok(passiveBtn.includes('aria-pressed="false"'));
+    assert.equal(Watch.buildWatchButton({ id: '' }), '');
+  } finally {
+    if (prev) Object.defineProperty(globalThis, 'localStorage', prev);
+    else delete globalThis.localStorage;
+  }
+});
+
+test('izleme sayfası, ortak düğme bağlantısı ve API rotası eksiksizdir', () => {
+  const izleme = fs.readFileSync(new URL('../public/izleme.html', import.meta.url), 'utf8');
+  for (const token of [
+    'id="watch-grid"', 'id="watch-empty"', 'id="watch-refresh-all"', 'id="watch-clear"',
+    '/js/watchlist-page.js', '/js/watchlist-global.js', 'id="i-watch"', 'id="i-chart"',
+    'data-watch-count', 'noindex, follow',
+  ]) {
+    assert.ok(izleme.includes(token), `izleme.html eksik: ${token}`);
+  }
+  for (const name of ['index.html', 'sonuclar.html', 'efsaneler.html', 'katlanabilir.html', 'markalar.html', 'sozluk.html', 'modeller.html']) {
+    const html = fs.readFileSync(new URL('../public/' + name, import.meta.url), 'utf8');
+    for (const token of ['href="izleme.html"', 'data-watch-count', 'id="i-watch"', 'id="i-chart"', '/js/watchlist-global.js']) {
+      assert.ok(html.includes(token), `${name} eksik: ${token}`);
+    }
+  }
+  const renderSrc = fs.readFileSync(new URL('../public/js/render.js', import.meta.url), 'utf8');
+  assert.ok(renderSrc.includes("from './watchlist.js'"));
+  assert.ok(renderSrc.includes('buildWatchButton'));
+  assert.ok(renderSrc.includes('renderDetailHistory'));
+  assert.ok(renderSrc.includes('price-history-section'));
+  const modellerSrc = fs.readFileSync(new URL('../public/modeller.js', import.meta.url), 'utf8');
+  assert.ok(modellerSrc.includes('function watchButton'));
+  assert.ok(modellerSrc.includes('data-action="watch"'));
+  assert.ok(modellerSrc.includes('watchButton({ id: m.id'));
+  const pageSrc = fs.readFileSync(new URL('../public/js/watchlist-page.js', import.meta.url), 'utf8');
+  assert.ok(pageSrc.includes('/api/phones?ids='));
+  assert.ok(pageSrc.includes('/api/phone/'));
+  assert.ok(pageSrc.includes('updateWatchlistItem'));
+  const serverSrc = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.ok(serverSrc.includes("pathname === '/api/phones'"));
+  assert.ok(serverSrc.includes("rel = '/izleme.html'"));
+  const watchSrc = fs.readFileSync(new URL('../public/js/watchlist-global.js', import.meta.url), 'utf8');
+  assert.ok(watchSrc.includes('initWatchlistGlobal'));
 });
 
 console.log(`\n${passed} test geçti${process.exitCode ? ' — bazı testler başarısız!' : '.'}\n`);

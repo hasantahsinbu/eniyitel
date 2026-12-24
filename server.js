@@ -99,6 +99,7 @@ async function serveStatic(req, res, pathname) {
   else if (rel === '/sozluk' || rel === '/sozluk/') rel = '/sozluk.html'; // kısa yol
   else if (rel === '/ozellik-rehberi' || rel === '/ozellik-rehberi/') rel = '/sozluk.html'; // kısa yol
   else if (rel === '/modeller' || rel === '/modeller/') rel = '/modeller.html'; // kısa yol
+  else if (rel === '/izleme' || rel === '/izleme/') rel = '/izleme.html'; // kısa yol
   else if (rel === '/anketler' || rel === '/anketler/') rel = '/modeller.html'; // kısa yol
   else if (rel === '/index' || rel === '/index/') rel = '/index.html';
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
@@ -340,6 +341,39 @@ async function handleRequest(req, res) {
   if (pathname === '/api/polls') {
     try {
       json(res, 200, await getPollResults());
+    } catch (err) {
+      json(res, 500, { error: err.message });
+    }
+    return;
+  }
+
+  // İzleme listesi için önbellekteki telefon özetleri (canlı istek tetiklemez; güncelleme /api/phone/:id ile yapılır)
+  if (pathname === '/api/phones') {
+    try {
+      const ids = [...new Set(
+        String(url.searchParams.get('ids') || '')
+          .split(',')
+          .map((x) => x.replace(/[^\d]/g, ''))
+          .filter(Boolean),
+      )].slice(0, 30);
+      const items = [];
+      const missing = [];
+      for (const id of ids) {
+        const data = await getPhonePageData(id);
+        if (!data) { missing.push(id); continue; }
+        items.push({
+          id: data.id,
+          name: data.name,
+          maker: data.maker,
+          makerName: data.makerName,
+          image: data.image,
+          path: data.path,
+          price: data.price,
+          priceHistory: data.priceHistory,
+          updatedAt: data.updatedAt || null,
+        });
+      }
+      json(res, 200, { items, missing });
     } catch (err) {
       json(res, 500, { error: err.message });
     }

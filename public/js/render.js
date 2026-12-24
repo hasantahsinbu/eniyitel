@@ -6,6 +6,7 @@ import {
 } from './util.js';
 import { state } from './state.js';
 import { loadDetail } from './api.js';
+import { buildWatchButton } from './watchlist.js';
 
 /* ------------------------------ sonuçlar ------------------------------ */
 function hlValue(it, label) {
@@ -48,6 +49,18 @@ function pageLink(it) {
   return it.path || phonePath(it.id, it.name);
 }
 
+function watchItem(it) {
+  return {
+    id: it.id,
+    name: it.name,
+    makerName: it.makerName || it.maker,
+    image: it.image,
+    path: pageLink(it),
+    price: it.price?.bestPrice ?? null,
+    offerCount: it.price?.offerCount ?? 0,
+  };
+}
+
 function renderWinner(it) {
   const brandLine = [it.makerName, it.announced].filter(Boolean).join(' · ');
   const highlights = (it.highlights || []).slice(0, 6)
@@ -84,6 +97,7 @@ function renderWinner(it) {
           <button type="button" class="btn-primary btn-sm" data-action="detail" data-id="${esc(it.id)}">Detayları İncele ${icon('arrow')}</button>
           <a class="btn-ghost btn-sm" href="${esc(pageLink(it))}">${icon('info')} Telefon Sayfası</a>
           <a class="btn-ghost btn-sm btn-accent-ghost" href="${esc(priceLink(it))}" target="_blank" rel="noopener">${icon('external')} Akakçe'de Fiyatları Gör</a>
+          ${buildWatchButton(watchItem(it), { variant: 'mini', label: 'İzlemeye Ekle', activeLabel: 'İzlemede' })}
           ${compareBtn(it.id)}
         </div>
       </div>
@@ -115,6 +129,7 @@ function renderRunner(it) {
     <div class="runner-actions">
       <button type="button" class="btn-ghost btn-sm" data-action="detail" data-id="${esc(it.id)}">${icon('info')} Detaylar</button>
       <a class="icon-link" href="${esc(pageLink(it))}" title="Telefon sayfasını aç" aria-label="${esc(it.name)} telefon sayfasını aç">${icon('arrow')}</a>
+      ${buildWatchButton(watchItem(it), { variant: 'icon' })}
       ${compareBtn(it.id, 'icon')}
       <a class="icon-link" href="${esc(priceLink(it))}" target="_blank" rel="noopener" title="Akakçe'de fiyatları gör" aria-label="Akakçe'de fiyatları gör">${icon('external')}</a>
     </div>
@@ -246,6 +261,7 @@ export function renderList() {
         <div class="row-price"><b>${tl(it.price?.bestPrice)}</b><small>${it.price?.offerCount ? `${it.price.offerCount} teklif` : ''}</small></div>
         <div class="row-actions">
           <button type="button" class="icon-btn btn-compare ${on ? 'active' : ''}" data-action="compare" data-id="${esc(it.id)}" title="${on ? 'Karşılaştırmadan çıkar' : 'Karşılaştırmaya ekle'}" aria-label="Karşılaştırmaya ekle" aria-pressed="${on}">${icon('compare')}</button>
+          ${buildWatchButton(watchItem(it), { variant: 'icon' })}
           <button type="button" class="icon-btn" data-action="detail" data-id="${esc(it.id)}" title="Detayları incele" aria-label="Detayları incele">${icon('info')}</button>
           <a class="icon-btn" href="${esc(pageLink(it))}" title="Telefon sayfasını aç" aria-label="${esc(it.name)} telefon sayfasını aç">${icon('arrow')}</a>
           <a class="icon-btn" href="${esc(priceLink(it))}" target="_blank" rel="noopener" title="Akakçe'de fiyatları gör" aria-label="Akakçe'de fiyatları gör">${icon('external')}</a>
@@ -485,6 +501,31 @@ const SPEC_LABEL_TR = {
 };
 const trSpecLabel = (label) => SPEC_LABEL_TR[label] || label;
 
+function renderDetailHistory(history) {
+  if (!history || !history.count || history.current == null) return '';
+  const dir = history.direction || 'flat';
+  const changeLabel = dir === 'flat'
+    ? 'Değişim yok'
+    : `${dir === 'down' ? '↓' : '↑'} ${tl(Math.abs(history.change))} (${fmtNum(Math.abs(history.changePct || 0), 1)}%)`;
+  const recent = (history.points || []).slice(-6).reverse();
+  const chart = history.svg ? `<div class="ph-chart-wrap">${history.svg}</div>` : '';
+  const recentHtml = recent.length
+    ? `<div class="ph-table-wrap"><table class="ph-table"><thead><tr><th scope="col">Tarih</th><th scope="col">En düşük fiyat</th><th scope="col">Teklif</th></tr></thead><tbody>${recent.map((pt) => `<tr><td>${esc(fmtShortDate(pt.t))}</td><td><b>${esc(tl(pt.price))}</b></td><td>${pt.offerCount ? `${fmtNum(pt.offerCount)} teklif` : '—'}</td></tr>`).join('')}</tbody></table></div>`
+    : '';
+  return `<div class="dm-section price-history-section">
+    <h4>${icon('chart')} Fiyat geçmişi <span style="text-transform:none;letter-spacing:0;font-weight:600">(Akakçe · ${fmtNum(history.count)} kayıt${history.spanDays ? ` · son ${fmtNum(history.spanDays)} gün` : ''})</span></h4>
+    <div class="ph-stats">
+      <div class="ph-stat"><small>Güncel</small><b>${esc(tl(history.current))}</b><span>${esc(fmtShortDate(history.updatedAt || history.last?.t) || '')}</span></div>
+      <div class="ph-stat"><small>En düşük</small><b>${esc(tl(history.lowest?.price))}</b><span>${esc(fmtShortDate(history.lowest?.t) || '')}</span></div>
+      <div class="ph-stat"><small>En yüksek</small><b>${esc(tl(history.highest?.price))}</b><span>${esc(fmtShortDate(history.highest?.t) || '')}</span></div>
+      <div class="ph-stat"><small>Ortalama</small><b>${esc(tl(history.average))}</b><span>${fmtNum(history.count)} nokta</span></div>
+      <div class="ph-stat ph-change ${esc(dir)}"><small>İlk kayda göre</small><b>${esc(changeLabel)}</b><span>${esc(fmtShortDate(history.first?.t) || '')} → ${esc(fmtShortDate(history.updatedAt || history.last?.t) || '')}</span></div>
+    </div>
+    ${chart || `<p class="phone-empty-note">Grafik için en az iki farklı fiyat kaydı gerekir. Fiyat her güncellendiğinde geçmiş burada birikir.</p>`}
+    ${recentHtml}
+  </div>`;
+}
+
 function renderDetail(item, detail) {
   if (!detail) return '';
   const f = detail.features || item?.features;
@@ -522,6 +563,15 @@ function renderDetail(item, detail) {
         ${gsmUrl ? `<a class="btn-ghost btn-sm" href="${esc(gsmUrl)}" target="_blank" rel="noopener">${icon('globe')} GSMArena'da İncele</a>` : ''}
         <a class="btn-ghost btn-sm" href="${esc(detail.path || phonePath(detail.id || item?.id, detail.name))}">${icon('arrow')} Telefon Sayfası</a>
         <button type="button" class="btn-ghost btn-sm" data-action="share-phone" data-share-url="${esc(location.origin + (detail.path || phonePath(detail.id || item?.id, detail.name)))}" data-share-title="${esc(detail.name)}">${icon('share')} <span>Paylaş</span></button>
+        ${buildWatchButton({
+          id: detail.id || item?.id,
+          name: detail.name,
+          makerName: detail.makerName || item?.makerName,
+          image: detail.image || item?.image,
+          path: detail.path || item?.path,
+          price: p.bestPrice ?? null,
+          offerCount: p.offerCount ?? 0,
+        }, { variant: 'mini' })}
         ${compareBtn(detail.id || item?.id, 'ghost')}
       </div>
       ${pills.length ? `<div class="dm-pills">${pills.map((x) => `<span class="mini-chip">${esc(x)}</span>`).join('')}</div>` : ''}
@@ -584,6 +634,9 @@ function renderDetail(item, detail) {
       </a>`).join('')}
     </div>`;
   }
+
+  // Fiyat geçmişi
+  html += renderDetailHistory(detail.priceHistory);
 
   // GSMArena testleri
   const tests = detail.specs?.tests || {};

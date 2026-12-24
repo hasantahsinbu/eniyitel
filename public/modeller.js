@@ -300,6 +300,25 @@
     if (sortSel) sortSel.value = state.sort;
   }
 
+  function watchButton(item, variant = 'icon') {
+    const api = window.EnIyiTelWatch;
+    if (api && typeof api.buildWatchButton === 'function') return api.buildWatchButton(item, { variant });
+    const attrs = [
+      'data-action="watch"',
+      `data-id="${esc(String(item.id || '').replace(/[^\d]/g, ''))}"`,
+      `data-name="${esc(item.name || '')}"`,
+      `data-maker="${esc(item.makerName || '')}"`,
+      `data-image="${esc(item.image || '')}"`,
+      `data-path="${esc(item.path || '')}"`,
+      item.price ? `data-price="${esc(item.price)}"` : '',
+      item.offerCount ? `data-offer-count="${esc(item.offerCount)}"` : '',
+    ].filter(Boolean).join(' ');
+    if (variant === 'icon') {
+      return `<button type="button" class="icon-btn btn-watch" ${attrs} title="İzlemeye ekle" aria-label="${esc(item.name || 'Telefon')} — İzlemeye ekle" aria-pressed="false">${icon('watch')}</button>`;
+    }
+    return `<button type="button" class="btn-ghost btn-sm btn-watch" ${attrs} aria-pressed="false">${icon('watch')} <span data-watch-label>İzlemeye Ekle</span></button>`;
+  }
+
   function modelCard(m) {
     const chips = [];
     if (m.chipset) chips.push(m.chipset);
@@ -332,6 +351,7 @@
           <div class="model-price">${priceHtml}</div>
           <div class="model-actions">
             <button type="button" class="btn-ghost btn-sm" data-action="model-detail" data-id="${esc(m.id)}">${icon('info')} Detay</button>
+            ${watchButton({ id: m.id, name: m.name, makerName: m.makerName || m.maker, image: m.image, path: pageHref, price: m.price, offerCount: m.offerCount }, 'icon')}
             <a class="icon-btn" href="${esc(pageHref)}" title="Telefon sayfasını aç" aria-label="${esc(m.name)} telefon sayfasını aç">${icon('arrow')}</a>
             <a class="icon-btn" href="${esc(buyUrl)}" target="_blank" rel="noopener" title="Akakçe'de fiyat ara" aria-label="${esc(m.name)} için Akakçe'de ara">${icon('external')}</a>
           </div>
@@ -482,6 +502,7 @@
           <a class="btn-primary btn-sm" href="${esc(buyUrl)}" target="_blank" rel="noopener">${icon('external')} Akakçe'de Ara</a>
           ${m.url ? `<a class="btn-ghost btn-sm" href="${esc(m.url)}" target="_blank" rel="noopener">${icon('globe')} GSMArena'da İncele</a>` : ''}
           <a class="btn-ghost btn-sm" href="${esc(pageHref)}">${icon('arrow')} Telefon Sayfası</a>
+          ${watchButton({ id: m.id, name: m.name, makerName: m.makerName || m.maker, image: m.image, path: pageHref, price: m.price, offerCount: m.offerCount }, 'ghost')}
         </div>
       </div>
     </div>
@@ -526,6 +547,7 @@
           ${d.url || m?.url ? `<a class="btn-ghost btn-sm" href="${esc(d.url || m.url)}" target="_blank" rel="noopener">${icon('globe')} GSMArena'da İncele</a>` : ''}
           <a class="btn-ghost btn-sm" href="${esc(pageHref)}">${icon('arrow')} Telefon Sayfası</a>
           <button type="button" class="btn-ghost btn-sm" data-action="model-share" data-share-url="${esc(location.origin + pageHref)}" data-share-title="${esc(name)}">${icon('share')} <span>Paylaş</span></button>
+          ${watchButton({ id: d.id || m?.id, name, makerName: d.makerName || m?.makerName, image: d.image || m?.image, path: pageHref, price: p.bestPrice ?? null, offerCount: p.offerCount ?? 0 }, 'ghost')}
         </div>
         ${pills.length ? `<div class="dm-pills">${pills.map((x) => `<span class="mini-chip">${esc(x)}</span>`).join('')}</div>` : ''}
       </div>

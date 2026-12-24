@@ -53,6 +53,10 @@ export const imgHtml = (src, alt, { eager = false } = {}) => {
 
 export function toast(msg, ms = 3200) {
   const el = $('#toast');
+  if (!el) {
+    if (typeof console !== 'undefined') console.info(msg);
+    return;
+  }
   el.textContent = msg;
   el.classList.remove('hidden');
   clearTimeout(toast._t);
