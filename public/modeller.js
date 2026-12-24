@@ -25,6 +25,32 @@
     toast._t = setTimeout(() => el.classList.add('hidden'), ms);
   }
 
+  async function shareModelLink(url, title, button) {
+    if (!url) return;
+    if (typeof navigator.share === 'function') {
+      try { await navigator.share({ title, url }); return; }
+      catch (err) { if (err?.name === 'AbortError') return; }
+    }
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(url); copied = true; }
+    } catch { /* pano izni yoksa yedek yöntem */ }
+    if (!copied) {
+      const ta = document.createElement('textarea');
+      ta.value = url; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.top = '-1000px';
+      document.body.appendChild(ta); ta.select();
+      try { copied = document.execCommand('copy'); } catch { copied = false; }
+      ta.remove();
+    }
+    if (copied) {
+      toast('Bağlantı kopyalandı.');
+      const span = button?.querySelector('span');
+      if (span) { const orig = span.textContent; span.textContent = 'Kopyalandı'; setTimeout(() => { span.textContent = orig; }, 2200); }
+    } else {
+      toast('Bağlantı kopyalanamadı; adres çubuğundaki adresi paylaşabilirsin.');
+    }
+  }
+
   const VOTE_KEY = 'eniyitel_poll_votes_v1';
   function loadVoted() {
     try { return JSON.parse(localStorage.getItem(VOTE_KEY) || '{}') || {}; } catch { return {}; }
@@ -284,6 +310,7 @@
       chips.push(typeLabel);
     }
     const buyUrl = m.priceUrl || `https://www.akakce.com/arama/?q=${encodeURIComponent(m.name)}`;
+    const pageHref = m.path || `/telefon/${encodeURIComponent(m.id)}`;
     const img = m.image
       ? `<img src="${esc(m.image)}" alt="${esc(m.name)}" width="160" height="190" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.onerror=null;this.parentElement.classList.add('img-fallback');this.remove();">`
       : `<div class="placeholder">${icon('display')}</div>`;
@@ -299,12 +326,13 @@
           <span class="model-year">${esc(m.announced || m.announcedYear || '')}</span>
           ${m.foldable ? `<span class="model-badge foldable">${icon('display')} Katlanabilir</span>` : ''}
         </div>
-        <h3 class="model-name">${esc(m.name)}</h3>
+        <h3 class="model-name"><a href="${esc(pageHref)}">${esc(m.name)}</a></h3>
         ${chips.length ? `<div class="model-specs">${chips.slice(0, 4).map((c) => `<span class="mini-chip">${esc(c)}</span>`).join('')}</div>` : ''}
         <div class="model-foot">
           <div class="model-price">${priceHtml}</div>
           <div class="model-actions">
             <button type="button" class="btn-ghost btn-sm" data-action="model-detail" data-id="${esc(m.id)}">${icon('info')} Detay</button>
+            <a class="icon-btn" href="${esc(pageHref)}" title="Telefon sayfasını aç" aria-label="${esc(m.name)} telefon sayfasını aç">${icon('arrow')}</a>
             <a class="icon-btn" href="${esc(buyUrl)}" target="_blank" rel="noopener" title="Akakçe'de fiyat ara" aria-label="${esc(m.name)} için Akakçe'de ara">${icon('external')}</a>
           </div>
         </div>
@@ -418,7 +446,12 @@
   function bindModalEvents() {
     document.addEventListener('click', (e) => {
       const closeEl = e.target.closest('[data-close]');
-      if (closeEl) closeModal(closeEl.closest('.modal'));
+      if (closeEl) { closeModal(closeEl.closest('.modal')); return; }
+      const shareEl = e.target.closest('[data-action="model-share"]');
+      if (shareEl) {
+        shareModelLink(shareEl.dataset.shareUrl || location.href,
+          shareEl.dataset.shareTitle ? `${shareEl.dataset.shareTitle} — En İyi Tel` : document.title, shareEl);
+      }
     });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') $$('.modal:not(.hidden)').forEach(closeModal);
@@ -439,6 +472,7 @@
 
   function renderModelFallback(m) {
     const buyUrl = m.priceUrl || `https://www.akakce.com/arama/?q=${encodeURIComponent(m.name)}`;
+    const pageHref = m.path || `/telefon/${encodeURIComponent(m.id)}`;
     return `<div class="dm-head">
       <div class="dm-media">${m.image ? `<img src="${esc(m.image)}" alt="${esc(m.name)}" width="160" height="190" referrerpolicy="no-referrer">` : `<div class="placeholder">${icon('display')}</div>`}</div>
       <div class="dm-info">
@@ -447,6 +481,7 @@
         <div class="dm-actions">
           <a class="btn-primary btn-sm" href="${esc(buyUrl)}" target="_blank" rel="noopener">${icon('external')} Akakçe'de Ara</a>
           ${m.url ? `<a class="btn-ghost btn-sm" href="${esc(m.url)}" target="_blank" rel="noopener">${icon('globe')} GSMArena'da İncele</a>` : ''}
+          <a class="btn-ghost btn-sm" href="${esc(pageHref)}">${icon('arrow')} Telefon Sayfası</a>
         </div>
       </div>
     </div>
@@ -458,6 +493,7 @@
     const p = d.price || {};
     const name = d.name || m?.name || 'Telefon';
     const img = d.image || m?.image;
+    const pageHref = d.path || m?.path || `/telefon/${encodeURIComponent(d.id || m?.id || '')}`;
     const akakceUrl = p.cheapest?.url || `https://www.akakce.com/arama/?q=${encodeURIComponent(name)}`;
     const highlights = [];
     if (f.chipset?.label) highlights.push({ icon: 'chip', label: 'İşlemci', value: f.chipset.label });
@@ -488,6 +524,8 @@
         <div class="dm-actions">
           <a class="btn-primary btn-sm" href="${esc(akakceUrl)}" target="_blank" rel="noopener">${icon('external')} Akakçe'de Fiyatları Gör</a>
           ${d.url || m?.url ? `<a class="btn-ghost btn-sm" href="${esc(d.url || m.url)}" target="_blank" rel="noopener">${icon('globe')} GSMArena'da İncele</a>` : ''}
+          <a class="btn-ghost btn-sm" href="${esc(pageHref)}">${icon('arrow')} Telefon Sayfası</a>
+          <button type="button" class="btn-ghost btn-sm" data-action="model-share" data-share-url="${esc(location.origin + pageHref)}" data-share-title="${esc(name)}">${icon('share')} <span>Paylaş</span></button>
         </div>
         ${pills.length ? `<div class="dm-pills">${pills.map((x) => `<span class="mini-chip">${esc(x)}</span>`).join('')}</div>` : ''}
       </div>

@@ -79,3 +79,69 @@ export const sameWeights = (a, b) => {
   if (ka.length !== kb.length) return false;
   return ka.every((k) => Math.abs((a[k] || 0) - (b[k] || 0)) < 0.001);
 };
+
+/* ------------------------------ telefon sayfası & paylaşım ------------------------------ */
+const TR_SLUG_MAP = {
+  'İ': 'i', 'I': 'i', 'ı': 'i', 'Ğ': 'g', 'ğ': 'g', 'Ü': 'u', 'ü': 'u',
+  'Ş': 's', 'ş': 's', 'Ö': 'o', 'ö': 'o', 'Ç': 'c', 'ç': 'c',
+};
+export function slugifyPhoneName(name) {
+  return String(name || '')
+    .replace(/[İIıĞğÜüŞşÖöÇç]/g, (c) => TR_SLUG_MAP[c] || c)
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80)
+    .replace(/-+$/g, '');
+}
+export function phonePath(id, name) {
+  const key = String(id ?? '').replace(/[^\d]/g, '');
+  const slug = slugifyPhoneName(name);
+  return `/telefon/${slug ? slug + '-' : ''}${key}`;
+}
+
+/** Web Share API varsa paylaşır, yoksa bağlantıyı panoya kopyalar. */
+export async function shareLink({ url, title = 'En İyi Tel', text = '', button = null } = {}) {
+  if (!url) return 'failed';
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ title, text, url });
+      return 'shared';
+    } catch (err) {
+      if (err?.name === 'AbortError') return 'cancelled';
+    }
+  }
+  let copied = false;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url);
+      copied = true;
+    }
+  } catch { /* pano izni yoksa aşağıdaki yedek yöntemi dene */ }
+  if (!copied) {
+    const ta = document.createElement('textarea');
+    ta.value = url;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-1000px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { copied = document.execCommand('copy'); } catch { copied = false; }
+    ta.remove();
+  }
+  if (copied) {
+    toast('Bağlantı kopyalandı.');
+    const span = button?.querySelector?.('span');
+    if (button && span) {
+      const orig = span.textContent;
+      span.textContent = 'Kopyalandı';
+      setTimeout(() => { span.textContent = orig; }, 2200);
+    }
+    return 'copied';
+  }
+  toast('Bağlantı kopyalanamadı; adres çubuğundaki adresi paylaşabilirsin.');
+  return 'failed';
+}

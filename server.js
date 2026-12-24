@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import { PORT, HOST, PUBLIC_DIR, BRANDS, POPULAR_BRAND_COUNT } from './lib/config.js';
+import { PORT, HOST, PUBLIC_DIR, BRANDS, POPULAR_BRAND_COUNT, SITE_URL } from './lib/config.js';
 import { PRIORITIES, PROFILES } from './lib/scoring.js';
 import { parseCriteria, recommend, getPhoneDetail, stopRecommendSession, getScanSessionStats } from './lib/pipeline.js';
 import { getAkakceSourceStatus } from './lib/akakce.js';
@@ -13,6 +13,8 @@ import { listModels, startLiveRefresh, getLiveStatus } from './lib/models.js';
 import { getPollResults, castVote } from './lib/polls.js';
 import { getAiStatus, parseQueryWithAi, explainPhones, chatWithAi, checkRateLimit, AiError } from './lib/ai.js';
 import { loadEnv } from './lib/env.js';
+import { getPhonePageData, renderPhonePage, renderPhoneNotFound, renderRobotsTxt, renderSitemapXml } from './lib/phone-page.js';
+import { phonePath, parsePhonePath } from './lib/phone-url.js';
 import * as store from './lib/store.js';
 
 loadEnv();
@@ -42,6 +44,40 @@ const BUDGET_PRESETS = [
   { key: 'b5', label: '55.000 – 85.000 ₺', min: 55000, max: 85000 },
   { key: 'b6', label: '85.000 ₺ üzeri', min: 85000, max: null },
 ];
+
+/** Kanonik/paylaşım adresi: SITE_URL tanımlıysa o, değilse isteğin Host başlığı. */
+function getSiteUrl(req) {
+  if (/^https?:\/\//i.test(SITE_URL)) return SITE_URL;
+  const protoRaw = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  const proto = protoRaw === 'https' ? 'https' : (protoRaw === 'http' ? 'http' : (req.socket?.encrypted ? 'https' : 'http'));
+  const hostRaw = String(req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`).split(',')[0].trim();
+  const host = hostRaw.replace(/[^a-zA-Z0-9.\-:\[\]]/g, '') || `localhost:${PORT}`;
+  return `${proto}://${host}`;
+}
+
+function sendHtml(req, res, status, html, extraHeaders = {}) {
+  const buf = Buffer.from(html, 'utf8');
+  res.writeHead(status, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Length': buf.length,
+    'X-Content-Type-Options': 'nosniff',
+    ...extraHeaders,
+  });
+  if (req.method === 'HEAD') { res.end(); return; }
+  res.end(buf);
+}
+
+function sendText(req, res, status, contentType, body, cacheControl = 'no-cache') {
+  const buf = Buffer.from(body, 'utf8');
+  res.writeHead(status, {
+    'Content-Type': contentType,
+    'Content-Length': buf.length,
+    'Cache-Control': cacheControl,
+    'X-Content-Type-Options': 'nosniff',
+  });
+  if (req.method === 'HEAD') { res.end(); return; }
+  res.end(buf);
+}
 
 function json(res, status, data) {
   const body = JSON.stringify(data);
@@ -293,7 +329,8 @@ async function handleRequest(req, res) {
       const brandSlug = String(url.searchParams.get('brand') || '').replace(/[^a-z0-9-]/g, '');
       startLiveRefresh({ force: refresh, slugs: brandSlug ? [brandSlug] : null });
       const models = await listModels({ since });
-      json(res, 200, { since, count: models.length, models, live: getLiveStatus() });
+      const withPaths = models.map((m) => ({ ...m, path: phonePath(m.id, m.name) }));
+      json(res, 200, { since, count: models.length, models: withPaths, live: getLiveStatus() });
     } catch (err) {
       json(res, 500, { error: err.message });
     }
@@ -354,6 +391,58 @@ async function handleRequest(req, res) {
 
   if (pathname.startsWith('/api/')) {
     json(res, 404, { error: 'Bilinmeyen API yolu' });
+    return;
+  }
+
+  const siteUrl = getSiteUrl(req);
+
+  // Arama motorları için robots.txt ve dinamik sitemap.xml
+  if (pathname === '/robots.txt') {
+    sendText(req, res, 200, 'text/plain; charset=utf-8', renderRobotsTxt(siteUrl), 'public, max-age=3600');
+    return;
+  }
+  if (pathname === '/sitemap.xml') {
+    let models = [];
+    try {
+      models = await listModels({ since: 2010 });
+    } catch {
+      models = [];
+    }
+    const entries = models.map((m) => ({ path: phonePath(m.id, m.name), lastmod: m.priceAt || null }));
+    sendText(req, res, 200, 'application/xml; charset=utf-8', renderSitemapXml(entries, siteUrl), 'public, max-age=1800');
+    return;
+  }
+
+  // Telefon dizini modeller sayfasına gider
+  if (pathname === '/telefon' || pathname === '/telefon/') {
+    res.writeHead(301, { Location: '/modeller.html', 'Cache-Control': 'public, max-age=3600' });
+    res.end();
+    return;
+  }
+
+  // Paylaşılabilir, sunucu tarafında render edilen telefon sayfaları
+  if (pathname.startsWith('/telefon/')) {
+    const parsed = parsePhonePath(pathname);
+    if (!parsed) {
+      sendHtml(req, res, 404, renderPhoneNotFound(siteUrl), { 'Cache-Control': 'no-cache' });
+      return;
+    }
+    const phone = await getPhonePageData(parsed.id);
+    if (!phone) {
+      sendHtml(req, res, 404, renderPhoneNotFound(siteUrl), { 'Cache-Control': 'no-cache' });
+      return;
+    }
+    const canonicalPath = phonePath(phone.id, phone.name);
+    let decodedPath = pathname;
+    try { decodedPath = decodeURIComponent(pathname); } catch { /* normalize edilemediyse yolu karşılaştır */ }
+    if (decodedPath !== canonicalPath) {
+      res.writeHead(301, { Location: canonicalPath, 'Cache-Control': 'public, max-age=3600' });
+      res.end();
+      return;
+    }
+    sendHtml(req, res, 200, renderPhonePage(phone, { siteUrl }), {
+      'Cache-Control': 'public, max-age=300',
+    });
     return;
   }
 

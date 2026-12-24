@@ -1,7 +1,7 @@
 /* ==========================================================================
    En İyi Tel — istemci uygulaması giriş noktası (ES modülleri, build gerekmez)
    ========================================================================== */
-import { $, $$, toast, EQUAL_WEIGHTS } from './js/util.js';
+import { $, $$, toast, EQUAL_WEIGHTS, shareLink } from './js/util.js';
 import { state, PAGE } from './js/state.js';
 import { applyProfile } from './js/form-ui.js';
 import { initHome } from './js/home.js';
@@ -57,6 +57,11 @@ function bindGlobalEvents() {
     if (action === 'detail') openDetail(id);
     else if (action === 'compare' || action === 'uncompare') toggleCompare(id);
     else if (action === 'ai-detail') requestDetailExplain(id, actionEl);
+    else if (action === 'share-phone') {
+      const url = actionEl.dataset.shareUrl || location.href;
+      const title = actionEl.dataset.shareTitle ? `${actionEl.dataset.shareTitle} — En İyi Tel` : document.title;
+      shareLink({ url, title, button: actionEl });
+    }
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') $$('.modal:not(.hidden)').forEach(closeModal);

@@ -2,7 +2,7 @@
    En İyi Tel — sonuç çizimi, karşılaştırma, detay modalı
    ========================================================================== */
 import {
-  $, $$, esc, icon, tl, fmtNum, fmtDate, fmtShortDate, fmtWeight, imgHtml, toast,
+  $, $$, esc, icon, tl, fmtNum, fmtDate, fmtShortDate, fmtWeight, imgHtml, toast, phonePath,
 } from './util.js';
 import { state } from './state.js';
 import { loadDetail } from './api.js';
@@ -44,6 +44,10 @@ function priceLink(it) {
   return it.price?.cheapest?.url || `https://www.akakce.com/arama/?q=${encodeURIComponent(it.name)}`;
 }
 
+function pageLink(it) {
+  return it.path || phonePath(it.id, it.name);
+}
+
 function renderWinner(it) {
   const brandLine = [it.makerName, it.announced].filter(Boolean).join(' · ');
   const highlights = (it.highlights || []).slice(0, 6)
@@ -65,7 +69,7 @@ function renderWinner(it) {
         <div class="winner-title-row">
           <div>
             <div class="winner-brand">${esc(brandLine)}</div>
-            <h2 class="winner-name">${esc(it.name)}</h2>
+            <h2 class="winner-name"><a href="${esc(pageLink(it))}">${esc(it.name)}</a></h2>
           </div>
           ${ringSvg(it.match)}
         </div>
@@ -78,6 +82,7 @@ function renderWinner(it) {
         ${cautions ? `<div class="cautions">${cautions}</div>` : ''}
         <div class="card-actions">
           <button type="button" class="btn-primary btn-sm" data-action="detail" data-id="${esc(it.id)}">Detayları İncele ${icon('arrow')}</button>
+          <a class="btn-ghost btn-sm" href="${esc(pageLink(it))}">${icon('info')} Telefon Sayfası</a>
           <a class="btn-ghost btn-sm btn-accent-ghost" href="${esc(priceLink(it))}" target="_blank" rel="noopener">${icon('external')} Akakçe'de Fiyatları Gör</a>
           ${compareBtn(it.id)}
         </div>
@@ -102,13 +107,14 @@ function renderRunner(it) {
       <div class="runner-media">${imgHtml(it.image, it.name) || `<div class="placeholder">${icon('display')}</div>`}</div>
       <div class="runner-info">
         <div class="winner-brand">${esc(brandLine)}</div>
-        <h2 class="runner-name">${esc(it.name)}</h2>
+        <h2 class="runner-name"><a href="${esc(pageLink(it))}">${esc(it.name)}</a></h2>
         <div class="runner-price">${tl(it.price?.bestPrice)}<small>Akakçe en düşük</small></div>
       </div>
     </div>
     <div class="runner-chips">${chips}</div>
     <div class="runner-actions">
       <button type="button" class="btn-ghost btn-sm" data-action="detail" data-id="${esc(it.id)}">${icon('info')} Detaylar</button>
+      <a class="icon-link" href="${esc(pageLink(it))}" title="Telefon sayfasını aç" aria-label="${esc(it.name)} telefon sayfasını aç">${icon('arrow')}</a>
       ${compareBtn(it.id, 'icon')}
       <a class="icon-link" href="${esc(priceLink(it))}" target="_blank" rel="noopener" title="Akakçe'de fiyatları gör" aria-label="Akakçe'de fiyatları gör">${icon('external')}</a>
     </div>
@@ -233,7 +239,7 @@ export function renderList() {
         <div class="rank">#${it.rank}</div>
         <div class="thumb">${imgHtml(it.image, it.name) || icon('display')}</div>
         <div class="row-main">
-          <div class="row-title"><h4>${esc(it.name)}</h4><span class="brand-tag">${esc(it.makerName)}</span></div>
+          <div class="row-title"><h4><a href="${esc(pageLink(it))}">${esc(it.name)}</a></h4><span class="brand-tag">${esc(it.makerName)}</span></div>
           <div class="row-chips">${chips.map((c) => `<span class="mini-chip">${esc(c)}</span>`).join('')}</div>
           <div class="match-bar" title="Kriterlerine uyum puanı"><div class="bar"><i style="width:${it.match}%"></i></div><span>%${it.match} uyum</span></div>
         </div>
@@ -241,6 +247,7 @@ export function renderList() {
         <div class="row-actions">
           <button type="button" class="icon-btn btn-compare ${on ? 'active' : ''}" data-action="compare" data-id="${esc(it.id)}" title="${on ? 'Karşılaştırmadan çıkar' : 'Karşılaştırmaya ekle'}" aria-label="Karşılaştırmaya ekle" aria-pressed="${on}">${icon('compare')}</button>
           <button type="button" class="icon-btn" data-action="detail" data-id="${esc(it.id)}" title="Detayları incele" aria-label="Detayları incele">${icon('info')}</button>
+          <a class="icon-btn" href="${esc(pageLink(it))}" title="Telefon sayfasını aç" aria-label="${esc(it.name)} telefon sayfasını aç">${icon('arrow')}</a>
           <a class="icon-btn" href="${esc(priceLink(it))}" target="_blank" rel="noopener" title="Akakçe'de fiyatları gör" aria-label="Akakçe'de fiyatları gör">${icon('external')}</a>
         </div>
       </article>`;
@@ -513,6 +520,8 @@ function renderDetail(item, detail) {
       <div class="dm-actions">
         <a class="btn-primary btn-sm" href="${esc(akakceUrl)}" target="_blank" rel="noopener">${icon('external')} Akakçe'de Fiyatları Gör</a>
         ${gsmUrl ? `<a class="btn-ghost btn-sm" href="${esc(gsmUrl)}" target="_blank" rel="noopener">${icon('globe')} GSMArena'da İncele</a>` : ''}
+        <a class="btn-ghost btn-sm" href="${esc(detail.path || phonePath(detail.id || item?.id, detail.name))}">${icon('arrow')} Telefon Sayfası</a>
+        <button type="button" class="btn-ghost btn-sm" data-action="share-phone" data-share-url="${esc(location.origin + (detail.path || phonePath(detail.id || item?.id, detail.name)))}" data-share-title="${esc(detail.name)}">${icon('share')} <span>Paylaş</span></button>
         ${compareBtn(detail.id || item?.id, 'ghost')}
       </div>
       ${pills.length ? `<div class="dm-pills">${pills.map((x) => `<span class="mini-chip">${esc(x)}</span>`).join('')}</div>` : ''}

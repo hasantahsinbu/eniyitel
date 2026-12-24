@@ -2669,3 +2669,73 @@ body.has-compare { padding-bottom: 86px; }
 @media (max-width: 760px) {
   .model-live-wrap { width: 100%; justify-content: space-between; }
 }
+
+/* --------------------------------------------------------------------------
+   Paylaşılabilir telefon sayfası (/telefon/...)
+   -------------------------------------------------------------------------- */
+.phone-page { padding: 28px 0 56px; }
+.phone-breadcrumb { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; font-size: 0.78rem; color: var(--muted); margin-bottom: 16px; }
+.phone-breadcrumb a { color: var(--muted); text-decoration: none; transition: color 0.16s; }
+.phone-breadcrumb a:hover { color: var(--accent); }
+.phone-breadcrumb span[aria-hidden="true"] { color: var(--dim); }
+.phone-breadcrumb span[aria-current="page"] { color: var(--text); font-weight: 700; overflow-wrap: anywhere; }
+.phone-shell {
+  padding: clamp(18px, 3vw, 30px);
+  border-radius: 26px;
+  border: 1px solid var(--border);
+  background: linear-gradient(180deg, rgba(17, 27, 44, 0.92), rgba(11, 18, 32, 0.92));
+  box-shadow: var(--shadow-lg);
+}
+.phone-hero { padding-right: 0; }
+.phone-media { width: 190px; height: 214px; }
+.phone-media .placeholder { color: var(--dim); display: grid; place-items: center; }
+.phone-media .placeholder .ic { width: 46px; height: 46px; }
+.phone-title { font-size: clamp(1.55rem, 3vw, 2.2rem); margin-bottom: 10px; overflow-wrap: anywhere; }
+.phone-hero .dm-actions { margin-bottom: 2px; }
+.phone-secondary-link { margin-top: 12px; }
+.phone-text-link { display: inline-flex; align-items: center; gap: 5px; font-size: 0.8rem; font-weight: 700; color: var(--accent); text-decoration: none; }
+.phone-text-link:hover { text-decoration: underline; }
+.phone-text-link .ic { width: 14px; height: 14px; }
+.phone-highlights { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.phone-sub { font-family: var(--font-body); font-size: 0.72rem; font-weight: 600; color: var(--muted); letter-spacing: 0; text-transform: none; }
+.phone-page .dm-section > h2 { font-family: var(--font-display); font-size: 1.02rem; font-weight: 800; letter-spacing: -0.01em; margin: 0 0 12px; display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
+.phone-specs .spec-group h3 { font-family: var(--font-display); font-size: 0.85rem; font-weight: 700; color: var(--accent); margin: 0 0 5px; letter-spacing: 0.01em; }
+.phone-specs .spec-group h5 { font-family: var(--font-display); font-size: 0.82rem; font-weight: 700; color: var(--accent); margin: 0 0 4px; letter-spacing: 0.01em; }
+.phone-empty-note { margin: 0; padding: 14px; border-radius: 14px; border: 1px dashed var(--border); color: var(--muted); font-size: 0.86rem; }
+.phone-empty-note a { color: var(--accent); }
+.phone-disclaimer { display: flex; align-items: flex-start; gap: 8px; margin: 22px 0 0; padding-top: 16px; border-top: 1px solid var(--border); font-size: 0.76rem; line-height: 1.55; color: var(--dim); }
+.phone-disclaimer .ic { width: 15px; height: 15px; flex-shrink: 0; margin-top: 2px; }
+.phone-related { margin-top: 28px; }
+.phone-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.phone-section-head h2 { font-family: var(--font-display); font-size: 1.05rem; font-weight: 800; margin: 0; }
+.related-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+.related-card { display: flex; align-items: center; gap: 11px; padding: 10px 12px; border-radius: 15px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.025); text-decoration: none; transition: border-color 0.18s, background 0.18s, transform 0.18s; min-width: 0; }
+.related-card:hover { border-color: rgba(200, 255, 77, 0.38); background: rgba(200, 255, 77, 0.05); transform: translateY(-1px); }
+.related-thumb { width: 48px; height: 58px; flex-shrink: 0; border-radius: 11px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border); display: grid; place-items: center; overflow: hidden; padding: 4px; color: var(--dim); }
+.related-thumb img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.related-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.related-info b { font-size: 0.84rem; font-weight: 700; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.related-info small { font-size: 0.73rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.related-arrow { width: 15px; height: 15px; color: var(--dim); flex-shrink: 0; }
+.phone-cta { margin-top: 26px; display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap; padding: 20px 22px; border-radius: 22px; border: 1px solid rgba(200, 255, 77, 0.24); background: linear-gradient(135deg, rgba(200, 255, 77, 0.08), rgba(79, 227, 193, 0.06)); }
+.phone-cta h2 { font-family: var(--font-display); font-size: 1.05rem; font-weight: 800; margin: 0 0 3px; }
+.phone-cta p { margin: 0; font-size: 0.84rem; color: var(--muted); max-width: 620px; }
+.phone-notfound { text-align: center; max-width: 600px; margin: 24px auto; }
+.phone-notfound-icon { width: 58px; height: 58px; border-radius: 18px; margin: 0 auto 12px; display: grid; place-items: center; background: rgba(255, 194, 102, 0.12); color: var(--amber); }
+.phone-notfound-icon .ic { width: 28px; height: 28px; }
+.phone-notfound h1 { font-family: var(--font-display); font-size: 1.5rem; margin: 0 0 8px; }
+.phone-notfound p { color: var(--muted); font-size: 0.9rem; margin: 0 0 18px; }
+.phone-notfound-actions { justify-content: center; }
+.winner-name a, .runner-name a, .row-title h4 a, .model-name a { color: inherit; text-decoration: none; }
+.winner-name a:hover, .runner-name a:hover, .row-title h4 a:hover, .model-name a:hover { color: var(--accent); }
+
+@media (max-width: 760px) {
+  .phone-page { padding-top: 18px; }
+  .phone-hero { flex-direction: column; align-items: center; text-align: center; }
+  .phone-hero .dm-info { width: 100%; }
+  .phone-hero .dm-price-row, .phone-hero .dm-actions, .phone-hero .dm-pills { justify-content: center; }
+  .phone-media { width: 168px; height: 190px; }
+  .phone-cta { flex-direction: column; align-items: flex-start; }
+  .related-grid { grid-template-columns: 1fr; }
+  .phone-section-head { align-items: flex-start; flex-direction: column; gap: 6px; }
+}

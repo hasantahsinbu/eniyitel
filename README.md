@@ -41,6 +41,7 @@ cp .env.example .env
 | `AI_USAGE_FILE` | `data/ai-usage.json` | Günlük istek/token sayacı (`.gitignore` ile repodan uzak tutulur) |
 | `PORT` | `3000` | HTTP portu (Render `PORT` değişkenini kendisi verir) |
 | `HOST` | `0.0.0.0` | Sunucunun dinleyeceği adres |
+| `SITE_URL` | istekteki Host | Kanonik site adresi (ör. `https://eniyitel.example`); telefon sayfalarının canonical, Open Graph, paylaşım ve sitemap bağlantılarında kullanılır. Boşsa istekteki `Host` / `X-Forwarded-*` başlıklarından türetilir |
 | `DATA_DIR` | `./data` | Liste/telefon önbelleği ve çalışma zamanı verilerinin kök klasörü |
 | `GSM_MIN_INTERVAL` | `700` | GSMArena istekleri arası en az aralık (ms) |
 | `GSM_RETRIES` | `2` | GSMArena istek deneme sayısı |
@@ -58,6 +59,8 @@ Katalog kayıtları (`data/` klasörü) depoya dâhil olarak gelir; ancak bunlar
 - JSON kayıtları ağ/rate-limit hatasında yedek olarak kullanılır. Canlı tarama daha yavaş sürebilir; taranacak model sayısı `MAX_LIVE_ENRICH` ile sınırlanır.
 - Arama **dalgalar hâlinde** ilerler: ilk dalga `LIVE_BATCH_SIZE` (varsayılan 15) modeli canlı tarar ve sonuçları hemen gösterir; kalan modeller sonuç ekranındaki **“Daha fazla model tara”** düğmesiyle aynı oturumdan sürdürülür. Tarama sırasında **“Taramayı Durdur”** o ana kadar bulunan sonuçları koruyarak dalgayı güvenle sonlandırır. Adaylar markalar arasında dönüşümlü sırayla taranır; bütçeye uygun fiyat ipucu olan modeller öne alınır.
 - Aynı marka/model için eşzamanlı istekler **single-flight** (`lib/singleflight.js`) ile tekilleştirilir; aynı anda gelen birden çok arama/istek upstream'e tek istek gider ve sonucu paylaşır. Sonuç sayfasındaki **Kaynak durumu** şeridi ve `/api/health` yanıtı GSMArena/Akakçe devre kesici durumunu ve uçuştaki istek sayılarını gösterir.
+
+**Paylaşılabilir telefon sayfaları:** Her model için okunabilir ve kalıcı bir adres vardır: `/telefon/{slug}-{id}` (ör. `/telefon/apple-iphone-18-pro-14934`). Bu sayfalar sunucu tarafında önbellekteki fiyat ve teknik özelliklerden üretilir; arama motorları ve paylaşımlar için canonical, Open Graph/Twitter kartları, `Product` + `BreadcrumbList` JSON-LD, Türkçe özellik tablosu, fiyat teklifleri, benzer modeller ve **Paylaş** (Web Share / panoya kopyala) düğmesi içerir. Eski veya yalnızca kimlikli adresler (`/telefon/14934`) kanonik adrese 301 ile yönlendirilir. Sonuç kartları, detay modalları ve model kartları bu sayfalara bağlantı verir. `/robots.txt` ve `/sitemap.xml` dinamik üretilir; sayfalar yalnızca önbelleği okur, her ziyarette GSMArena/Akakçe'ye canlı istek atmaz. Sayfadaki **Fiyatı Güncelle** düğmesi kullanıcı isterse `/api/phone/:id` üzerinden canlı güncelleme yapar.
 
 **Modeller sayfası canlı veri:** `/modeller` açıldığında ve sunucu çalışırken 10 dakikada bir, marka listeleri arka planda internetten (GSMArena doğrudan ya da `r.jina.ai` okuyucu yedeğiyle) tazelenir; yeni modeller ve yeniden adlandırılan modeller (ör. `Fold Wide` → `Galaxy Z Fold8`) eski adlarıyla da aranabilir. Sayfadaki **“Canlı yenile”** düğmesi beklemeden tazeler; durum göstergesi güncelleme sırasında “Canlı GSMArena verileri güncelleniyor…” yazar. Model detayı açıldığında fiyat Akakçe'den, teknik özellikler GSMArena'dan her seferinde canlı çekilir; ağ hatasında son kayıt yedek kalır.
 
@@ -93,7 +96,8 @@ Betik kesintiden sonra kaldığı yerden devam eder; taze kayıtları atlar.
 - **Ayrı sonuç sayfası (`sonuclar.html`)**: Form gönderilince kriterler URL parametrelerine yazılır (`brands`, `min`, `max`, `w`, `p`) ve tarama ayrı bir HTML sayfası olan `sonuclar.html` üzerinde başlar. Sayfa başında aranan kriterler çip hâlinde özetlenir; **Aramayı Değiştir** formu aynı seçimlerle geri yükler, **Yeni Arama** temiz formu açar.
 - **Canlı tarama ekranı**: Hangi markadan kaç model bulunduğu, hangi modelin Akakçe'de fiyatının arandığı, hangi telefonun bütçeye uyup listeye eklendiği akış hâlinde gösterilir.
 - **Sonuçlar**: En iyi eşleşme kartı (uyum puanı, "neden bu telefon?", dikkat edilecekler, öne çıkan özellikler), 2. ve 3. sıradaki alternatifler, sıralanabilir tam liste. Boş sonuçta bütçeyi %25 genişletme veya marka seçimini temizleyip yeniden arama.
-- **Detay görünümü**: Puan kırılımı, Akakçe fiyat teklifleri, GSMArena laboratuvar testleri ve Türkçe başlıklı tam teknik özellik tablosu.
+- **Detay görünümü**: Puan kırılımı, Akakçe fiyat teklifleri, GSMArena laboratuvar testleri ve Türkçe başlıklı tam teknik özellik tablosu. Her telefonun ayrıca paylaşılabilir, arama motorlarına uygun `/telefon/{slug}-{id}` sayfası vardır.
+- **Paylaşım ve SEO**: Telefon sayfalarında canonical/OG/Twitter etiketleri, JSON-LD yapılandırılmış veri, `robots.txt`, dinamik `sitemap.xml` ve Web Share/panoya kopyalama düğmeleri bulunur.
 - **Karşılaştırma**: 3 telefona kadar seçip yan yana karşılaştırma; ilk üçü tek tıkla kıyaslama.
 - **Ortak menü**: Masaüstünde sekmeler, mobilde açılır menü; **Bütçeye Göre Telefon**, **Katlanabilir**, **Modeller & Anketler**, **Efsaneler**, **Marka Hikayeleri**, **Özellik Rehberi**, **Nasıl Çalışır?** ve **Kaynaklar** bağlantıları her sayfada.
 - **Modeller & Anketler (`modeller.html`)**: 2020 ve sonrasında duyurulan tüm telefon modelleri (marka listeleri + telefon kayıtlarından derlenir); arama, marka/yıl filtresi, fiyat/tarih sıralaması, sayfalama ve model detay modalı. Ayrıca 21 topluluk anketi: en iyi telefon, en iyi fotoğraf/video çeken telefon, pil, oyun, katlanabilir, fiyat/performans, tasarım, yazılım, ekran, şarj, iPhone vs Android ve düellolar. **Telefon modeli seçilen tüm anketlerde (13 anket) arama sistemi vardır**: model adı/marka/yıl yazıp 2020+ katalogdan seçim yapılır; katlanabilir anketi yalnızca katlanabilirleri arar. **En efsane telefon hangisiydi?** anketi ise 2010'dan beri tüm telefonları (2020–2026 katalog + 2010–2019 modeller + 2010–2015 ikonik modeller; toplam ~1.480 model) arar. Katalog açılışta ve 10 dakikada bir internetten canlı tazelenir; yeni keşfedilen modellerde duyuru tarihi henüz bilinmiyorsa GSMArena model kimliğinden tahmin edilir, ürün sayfası açıldığında kesin tarih ve özellikler canlı çekilir. Marka, arayüz, iPhone vs Android ve ikili düellolar gibi tercih anketleri sabit seçenekli kalır. Oylar sunucuda `data/polls.json` içinde saklanır; kullanıcı oyunu değiştirebilir.
@@ -154,6 +158,10 @@ Her iki site de kısa süreli yoğun trafikte `429` döndürebilir. Bu yüzden:
 | `GET /api/recommend?brands=samsung,apple&min=20000&max=35000&w={"camera":3,...}` | NDJSON akışı: `status`, `warn`, `candidates` (`sessionId` dâhil), `hit`, `scan`, `results` (`summary.sessionId`, `hasMore`, `remaining`, `stopped`, `nextBatch`), `done` olayları. `&batch=N` dalga boyunu, `&sessionId=...` sonraki dalgayı sürdürmeyi seçer |
 | `POST /api/recommend/stop` | `{ "sessionId": "..." }` → çalışan dalgayı durdurur; kısmi sonuç `results`/`done` olaylarıyla yayınlanır ve oturum kalan modeller için korunur |
 | `GET /api/phone/:id` | Tek telefonun tam detayı (özellik bölümleri, fiyat teklifleri, testler) |
+| `GET /telefon/:slug-:id` | Paylaşılabilir, sunucu tarafında render edilen telefon sayfası (SEO meta + JSON-LD + önbellekteki fiyat/özellikler); eski/yanlış slug kanonik adrese 301 yönlenir, bulunamayan telefon 404 `noindex` sayfası döner |
+| `GET /telefon` | `/modeller.html` adresine 301 yönlendirir |
+| `GET /robots.txt` | Arama motorları için `robots.txt` (API yollarını dışlar, sitemap adresini bildirir) |
+| `GET /sitemap.xml` | Ana sayfalar + tüm telefon sayfalarını içeren dinamik XML sitemap |
 | `GET /api/models?since=2020` | 2020 ve sonrası tüm telefon modelleri; `?since=2010` efsane telefon anketi için 2010'dan itibaren tüm modelleri döndürür. Yanıt `live` alanında arka plan canlı yenileme durumunu taşır; `?refresh=1` (veya `?brand=samsung`) anında canlı tazeleme başlatır |
 | `GET /api/polls` | Anket tanımları ve oy sayıları |
 | `POST /api/polls/:id/vote` | `{ "optionId": "...", "previousOptionId": "..." }` ile oy ver / oyu değiştir; `en-efsane-telefon` anketinde seçenek `model:<telefon-id>` biçimindedir |
@@ -187,6 +195,8 @@ lib/
   scoring.js            Profiller, öncelikler, puanlama, gerekçe/uyarı üretimi
   store.js              Disk önbelleği (atomik JSON yazımı), telefon kaydı doğrulama, listeler, fiyat ve detay
   pipeline.js           Arama akışı (NDJSON olayları, dalga oturumları) ve detay nesnesi
+  phone-url.js          Telefon sayfaları için okunabilir slug/URL üretimi ve yol çözümleme
+  phone-page.js         Telefon sayfası SSR şablonu, SEO meta/JSON-LD, robots.txt ve sitemap.xml
   singleflight.js       Aynı anahtara ait eşzamanlı istekleri tek promise'te birleştirme
 scripts/seed.js         Katalog ısıtma betiği
 test/smoke.mjs          Ağ gerektirmeyen doğrulama testleri (npm test)
@@ -213,6 +223,7 @@ public/
     render.js           Sonuç listesi, karşılaştırma, modallar, detay görünümü
     results-page.js     Sonuç sayfası başlatma ve kriter çubuğu
     home.js             Ana sayfa / katlanabilir form başlatma
+    phone-page.js       Telefon sayfası paylaşma ve canlı fiyat güncelleme
   efsaneler.js          Efsane arayüzü + arama/filtre mantığı (veri: data/myths.json)
   markalar.js           Marka hikayeleri arayüzü + arama/filtre mantığı (veri: data/brands.json)
   sozluk.js             Özellik rehberi arayüzü + arama/filtre mantığı (veri: data/terms.json)

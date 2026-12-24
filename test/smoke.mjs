@@ -17,6 +17,8 @@ import { listModels } from '../lib/models.js';
 import { POLLS, POLL_CATEGORIES, applyVote, buildPollPayload } from '../lib/polls.js';
 import { BRANDS } from '../lib/config.js';
 import { validatePhoneEntry } from '../lib/store.js';
+import { slugifyPhoneName, phonePath, parsePhonePath } from '../lib/phone-url.js';
+import { buildPhoneSeo, renderPhonePage, renderPhoneNotFound, renderRobotsTxt, renderSitemapXml } from '../lib/phone-page.js';
 import { listBrands, getBrandStory } from '../lib/ai-tools.js';
 import {
   getAiConfig, getAiStatus, checkRateLimit, resetAiState, extractJson,
@@ -125,9 +127,168 @@ test('.env.example kodda kullanılan tüm ortam değişkenlerini listeler', () =
     'AI_PARSE_CACHE_MINUTES', 'AI_EXPLAIN_CACHE_HOURS', 'AI_RATE_LIMIT_PER_10MIN',
     'AI_USAGE_DISABLED', 'AI_USAGE_FILE', 'PORT', 'HOST', 'DATA_DIR',
     'GSM_MIN_INTERVAL', 'GSM_RETRIES', 'AKAKCE_MIN_INTERVAL', 'READER_MIN_INTERVAL', 'MAX_LIVE_ENRICH',
-    'LIVE_BATCH_SIZE',
+    'LIVE_BATCH_SIZE', 'SITE_URL',
   ];
   for (const key of expected) assert.ok(keys.has(key), `.env.example eksik: ${key}`);
+});
+
+console.log('\nPaylaşılabilir telefon sayfaları (SEO)');
+const phoneFixture = (extra = {}) => ({
+  id: '14934',
+  name: 'Apple iPhone 18 Pro',
+  maker: 'apple',
+  makerName: 'Apple',
+  image: 'https://fdn2.gsmarena.com/vv/bigpic/apple-iphone18-pro.jpg',
+  url: 'https://www.gsmarena.com/apple_iphone_18_pro-14934.php',
+  announced: 'Sep 2026',
+  announcedTs: Date.UTC(2026, 8, 10),
+  path: '/telefon/apple-iphone-18-pro-14934',
+  brief: { displayIn: 6.3, chipset: 'Apple A20 Pro', batteryMah: 4000 },
+  price: {
+    bestPrice: 119999,
+    storageGB: 256,
+    offerCount: 12,
+    cheapest: { name: 'Apple iPhone 18 Pro 256 GB', url: 'https://www.akakce.com/cep-telefonu/x.html', price: 119999 },
+    variants: [{ name: 'Apple iPhone 18 Pro 256 GB', price: 119999, offerCount: 12, url: 'https://www.akakce.com/cep-telefonu/x.html' }],
+    fetchedAt: Date.UTC(2026, 11, 20),
+  },
+  features: {
+    chipset: { score: 100, label: 'Apple A20 Pro (2 nm)' },
+    display: { summary: '6,3" LTPO OLED · 120Hz' },
+    camera: { summary: '48 MP OIS + 48 MP 4x' },
+    battery: { summary: '4000 mAh · 40W' },
+    body: { summary: '199 g · IP68' },
+    software: { summary: 'iOS 27 · 7 yıl güncelleme' },
+    water: { ip: 'IP68', milStd: false },
+    audio: { stereo: true, hasJack: false },
+    memory: { expandable: false },
+    has5g: true,
+  },
+  specs: {
+    quick: {},
+    sections: {
+      Display: { Type: 'LTPO OLED', Size: '6.3 inches', Resolution: '1200 x 2622 pixels', Protection: 'Ceramic Shield' },
+      Platform: { OS: 'iOS 27', Chipset: 'Apple A20 Pro (2 nm)' },
+      'Main Camera': { Triple: '48 MP OIS + 48 MP 4x' },
+      Battery: { Type: 'Li-Ion 4000 mAh', Charging: '40W wired' },
+    },
+    tests: { performance: 'AnTuTu 2.400.000', battery: '16 saat' },
+    priceText: '€1.299',
+    specsAt: Date.UTC(2026, 11, 19),
+  },
+  related: [
+    { id: '14716', name: 'Apple iPhone 18 Pro Max', path: '/telefon/apple-iphone-18-pro-max-14716', image: 'https://fdn2.gsmarena.com/vv/bigpic/apple-iphone18-pro-max.jpg', announced: 'Sep 2026', price: 134999 },
+  ],
+  sources: { gsmarena: 'https://www.gsmarena.com/apple_iphone_18_pro-14934.php', akakce: 'https://www.akakce.com/cep-telefonu/x.html', specsAt: Date.UTC(2026, 11, 19), priceAt: Date.UTC(2026, 11, 20) },
+  updatedAt: Date.UTC(2026, 11, 20),
+  ...extra,
+});
+test('telefon URL yardımcıları Türkçe karakterleri sadeleştirir, kalıcı yolu çözer', () => {
+  assert.equal(slugifyPhoneName('Şaşaalı Çağrı Telefonu İIı'), 'sasaali-cagri-telefonu-iii');
+  assert.equal(phonePath('14934', 'Apple iPhone 18 Pro'), '/telefon/apple-iphone-18-pro-14934');
+  assert.equal(phonePath(14934, '???'), '/telefon/14934');
+  assert.deepEqual(parsePhonePath('/telefon/apple-iphone-18-pro-14934'), { id: '14934', requestedSlug: 'apple-iphone-18-pro' });
+  assert.deepEqual(parsePhonePath('/telefon/14934/'), { id: '14934', requestedSlug: '' });
+  assert.equal(parsePhonePath('/telefon/../secret'), null);
+  assert.equal(parsePhonePath('/telefon/abc'), null);
+  assert.equal(parsePhonePath('/telefon/14934/extra'), null);
+});
+test('telefon sayfası SEO meta, canonical, OG/Twitter ve JSON-LD üretir', () => {
+  const data = phoneFixture();
+  const seo = buildPhoneSeo(data, 'https://eniyitel.example/');
+  assert.equal(seo.canonical, 'https://eniyitel.example/telefon/apple-iphone-18-pro-14934');
+  assert.match(seo.title, /Apple iPhone 18 Pro Fiyatı ve Teknik Özellikleri/);
+  assert.ok(seo.description.length <= 160);
+  assert.ok(seo.description.includes('119.999 ₺'));
+  const product = seo.jsonLd['@graph'].find((x) => x['@type'] === 'Product');
+  const crumbs = seo.jsonLd['@graph'].find((x) => x['@type'] === 'BreadcrumbList');
+  assert.equal(product.sku, '14934');
+  assert.equal(product.offers.price, '119999');
+  assert.equal(product.offers.priceCurrency, 'TRY');
+  assert.equal(product.brand.name, 'Apple');
+  assert.equal(crumbs.itemListElement.length, 3);
+  assert.equal(crumbs.itemListElement[2].item, seo.canonical);
+
+  const html = renderPhonePage(data, { siteUrl: 'https://eniyitel.example' });
+  assert.ok(html.includes('<link rel="canonical" href="https://eniyitel.example/telefon/apple-iphone-18-pro-14934">'));
+  assert.ok(html.includes('<meta property="og:type" content="product">'));
+  assert.ok(html.includes('<meta property="og:url" content="https://eniyitel.example/telefon/apple-iphone-18-pro-14934">'));
+  assert.ok(html.includes('<meta property="og:image" content="https://fdn2.gsmarena.com/vv/bigpic/apple-iphone18-pro.jpg">'));
+  assert.ok(html.includes('<meta name="twitter:card" content="summary_large_image">'));
+  assert.ok(html.includes('<meta name="robots" content="index, follow, max-image-preview:large">'));
+  assert.ok(html.includes('<script type="application/ld+json">'));
+  assert.ok(html.includes('id="share-btn"'));
+  assert.ok(html.includes('data-share-url="https://eniyitel.example/telefon/apple-iphone-18-pro-14934"'));
+  assert.ok(html.includes('href="/telefon/apple-iphone-18-pro-max-14716"'));
+  assert.ok(html.includes('href="/sonuclar.html?brands=apple"'));
+  assert.ok(html.includes('119.999 ₺'));
+  assert.ok(html.includes('Apple A20 Pro (2 nm)'));
+  assert.ok(html.includes('LTPO OLED'));
+  assert.ok(html.includes('GSMArena testleri'));
+  assert.ok(html.includes('/js/phone-page.js'));
+  assert.ok(html.includes('/menu.js'));
+  assert.ok(html.includes('id="i-share"'));
+});
+test('telefon sayfası HTML ve JSON-LD çıktısında kaçış uygular, güvensiz URL kullanmaz', () => {
+  const data = phoneFixture({
+    name: '<script>alert("x")</script> & "Telefon"',
+    url: 'javascript:alert(1)',
+    image: 'javascript:alert(2)',
+    makerName: '<b>Marka</b>',
+    price: null,
+    sources: { gsmarena: null, akakce: 'javascript:alert(3)' },
+  });
+  const html = renderPhonePage(data, { siteUrl: 'https://eniyitel.example' });
+  assert.equal(html.includes('<script>alert("x")</script>'), false);
+  assert.equal(html.includes('javascript:alert'), false);
+  assert.ok(html.includes('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;'));
+  assert.ok(html.includes('&lt;b&gt;Marka&lt;/b&gt;'));
+  const jsonMatch = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html);
+  assert.ok(jsonMatch, 'JSON-LD betiği bulunmalı');
+  assert.equal(jsonMatch[1].includes('<'), false, 'JSON-LD içinde ham < olmamalı');
+  const parsed = JSON.parse(jsonMatch[1]);
+  const product = parsed['@graph'].find((x) => x['@type'] === 'Product');
+  assert.equal(product.offers, undefined);
+  assert.equal(product.image, undefined);
+  assert.ok(html.includes('Fiyat bilgisi henüz yok'));
+  assert.ok(html.includes('https://www.akakce.com/arama/?q='));
+});
+test('telefon bulunamadı sayfası noindex döner; robots ve sitemap doğru üretilir', () => {
+  const nf = renderPhoneNotFound('https://eniyitel.example');
+  assert.ok(nf.includes('<meta name="robots" content="noindex, follow">'));
+  assert.ok(nf.includes('Telefon bulunamadı'));
+  const robots = renderRobotsTxt('https://eniyitel.example/');
+  assert.ok(robots.includes('Disallow: /api/'));
+  assert.ok(robots.includes('Sitemap: https://eniyitel.example/sitemap.xml'));
+  const xml = renderSitemapXml([
+    { path: '/telefon/a-b-1', lastmod: Date.UTC(2026, 11, 20) },
+    { path: '/telefon/a-b-1', lastmod: Date.UTC(2026, 11, 21) },
+    { path: '/x?a=1&b=2' },
+  ], 'https://eniyitel.example');
+  assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
+  assert.equal((xml.match(/<loc>https:\/\/eniyitel\.example\/telefon\/a-b-1<\/loc>/g) || []).length, 1);
+  assert.ok(xml.includes('<lastmod>2026-12-20T00:00:00.000Z</lastmod>'));
+  assert.ok(xml.includes('<loc>https://eniyitel.example/x?a=1&amp;b=2</loc>'));
+  assert.ok(xml.includes('<loc>https://eniyitel.example/modeller.html</loc>'));
+});
+test('arayüz telefon sayfalarına bağlantı verir ve paylaşım düğmesi/sembolü içerir', () => {
+  const renderSrc = fs.readFileSync(new URL('../public/js/render.js', import.meta.url), 'utf8');
+  const appSrc = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const modellerSrc = fs.readFileSync(new URL('../public/modeller.js', import.meta.url), 'utf8');
+  const utilSrc = fs.readFileSync(new URL('../public/js/util.js', import.meta.url), 'utf8');
+  const serverSrc = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.ok(renderSrc.includes("from './util.js'") && renderSrc.includes('phonePath'));
+  assert.ok(renderSrc.includes('Telefon Sayfası') && renderSrc.includes('share-phone'));
+  assert.ok(appSrc.includes("action === 'share-phone'"));
+  assert.ok(modellerSrc.includes('model-share') && modellerSrc.includes('Telefon Sayfası'));
+  assert.ok(utilSrc.includes('shareLink'));
+  for (const name of ['index.html', 'sonuclar.html', 'modeller.html']) {
+    const html = fs.readFileSync(new URL('../public/' + name, import.meta.url), 'utf8');
+    assert.ok(html.includes('id="i-share"'), `${name} paylaşım ikonu içermeli`);
+  }
+  for (const token of ['/robots.txt', '/sitemap.xml', "'/telefon/'", 'parsePhonePath', 'renderPhonePage', 'renderPhoneNotFound']) {
+    assert.ok(serverSrc.includes(token), `server.js eksik: ${token}`);
+  }
 });
 
 console.log('\nAkakçe model eşleştirme');
