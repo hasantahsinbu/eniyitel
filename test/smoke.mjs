@@ -24,7 +24,8 @@ import { buildPhoneSeo, renderPhonePage, renderPhoneNotFound, renderRobotsTxt, r
 import { listBrands, getBrandStory } from '../lib/ai-tools.js';
 import {
   getAiConfig, getAiStatus, checkRateLimit, resetAiState, extractJson,
-  normalizeWeights, validateParsedCriteria, parseQueryWithAi, explainPhones, chatWithAi, AiError,
+  normalizeWeights, validateParsedCriteria, parseQueryWithAi, explainPhones, chatWithAi,
+  streamChatWithAi, sanitizeChatContext, pickPreselectedPhones, AiError,
 } from '../lib/ai.js';
 
 // Tarayıcıdaki yüzde ağırlık modelini (public/weights.js) Node içinde yükle
@@ -106,6 +107,26 @@ const chatCompletion = (message, usage = { prompt_tokens: 12, completion_tokens:
   choices: [{ message }],
   usage,
 });
+/** OpenRouter SSE akışını taklit eden yanıt; her parça `data: ...` satırı olarak okunur. */
+const mockStreamResponse = (chunks, status = 200) => {
+  const encoder = new TextEncoder();
+  const lines = chunks.map((chunk) => `data: ${typeof chunk === 'string' ? chunk : JSON.stringify(chunk)}\n\n`);
+  let index = 0;
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: (name) => (String(name).toLowerCase() === 'content-type' ? 'text/event-stream' : null) },
+    body: {
+      getReader: () => ({
+        read: async () => {
+          if (index >= lines.length) return { done: true };
+          return { value: encoder.encode(lines[index++]), done: false };
+        },
+        cancel: async () => {},
+      }),
+    },
+  };
+};
 
 const offer = (name, price = 30000) => ({
   name, price, offerCount: 5, url: 'https://www.akakce.com/cep-telefonu/x.html', category: 'phone',
@@ -230,6 +251,8 @@ test('telefon sayfası SEO meta, canonical, OG/Twitter ve JSON-LD üretir', () =
   assert.ok(html.includes('/js/phone-page.js'));
   assert.ok(html.includes('/menu.js'));
   assert.ok(html.includes('id="i-share"'));
+  assert.ok(html.includes('href="/modeller.html?phone=14934#asistan"'), 'telefon sayfası bağlamlı asistan bağlantısı tavermelı');
+  assert.ok(html.includes('id="i-spark"'));
 });
 test('telefon sayfası HTML ve JSON-LD çıktısında kaçış uygular, güvensiz URL kullanmaz', () => {
   const data = phoneFixture({
@@ -1269,6 +1292,132 @@ await testAsync('AI sohbeti yalnızca okuma araçlarıyla çalışır ve araç d
     resetAiState();
     restoreAiEnv(snap);
   }
+});
+
+test('AI sohbet bağlamı temizlenir ve ön seçim yanıtta geçen telefonları öne alır', () => {
+  const ctx = sanitizeChatContext({
+    page: '../kötü',
+    phoneId: ' 14934abc',
+    watchlistIds: ['14934', '14934', 'x', '14716'],
+    criteria: {
+      min: 0, max: '40000', brands: ['apple', 'sahte-marka'], foldable: false,
+      weights: { camera: 60, battery: 40 }, profileName: 'Özel seçim',
+    },
+  });
+  assert.equal(ctx.page, null);
+  assert.equal(ctx.phoneId, '14934');
+  assert.deepEqual(ctx.watchlistIds, ['14934', '14716']);
+  assert.equal(ctx.criteria.max, 40000);
+  assert.deepEqual(ctx.criteria.brands, ['apple']);
+  assert.equal(ctx.criteria.weights.camera, 60);
+  const empty = sanitizeChatContext({ phoneId: 'abc', watchlistIds: ['x'], criteria: { brands: ['yok'] } });
+  assert.deepEqual(empty, { page: null, phoneId: null, watchlistIds: [], criteria: null });
+
+  const phones = [
+    { id: '1', name: 'Apple iPhone 18 Pro', price: 90000 },
+    { id: '2', name: 'Samsung Galaxy S26', price: 50000 },
+    { id: '3', name: 'Nokia X', price: 10000 },
+    { id: '4', name: 'Diğer Model' },
+  ];
+  const picked = pickPreselectedPhones(phones, 'Samsung Galaxy S26 fiyatına göre öne çıkıyor.');
+  assert.equal(picked.length, 3);
+  assert.equal(picked[0].id, '2');
+  assert.deepEqual(pickPreselectedPhones(null, 'x'), []);
+  assert.deepEqual(pickPreselectedPhones([], 'x'), []);
+});
+
+await testAsync('AI sohbeti akış hâlinde ilerler, bağlamı kullanır ve ön seçim döndürür', async () => {
+  const snap = snapshotAiEnv();
+  const originalFetch = globalThis.fetch;
+  try {
+    setAiTestEnv({ OPENROUTER_MODELS: 'akis:free' });
+    resetAiState();
+    const bodies = [];
+    let selectedName = null;
+    globalThis.fetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      bodies.push(body);
+      assert.equal(url, 'https://openrouter.ai/api/v1/chat/completions');
+      assert.equal(body.stream, true);
+      assert.equal(opts.headers.Accept, 'text/event-stream');
+      if (body.messages.some((m) => m.role === 'tool')) {
+        const toolMsg = body.messages.find((m) => m.role === 'tool');
+        const toolData = JSON.parse(toolMsg.content);
+        selectedName = toolData.results?.[0]?.name || 'Apple iPhone';
+        return mockStreamResponse([
+          { choices: [{ delta: { content: 'Öne çıkan seçenek: ' } }] },
+          { choices: [{ delta: { content: selectedName + '.' } }] },
+          { usage: { prompt_tokens: 20, completion_tokens: 7 } },
+          '[DONE]',
+        ]);
+      }
+      return mockStreamResponse([
+        { choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_s', type: 'function', function: { name: 'search_phones', arguments: '{"query":"iPhone",' } }] } }] },
+        { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '"limit":2}' } }] } }] },
+        { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+        { usage: { prompt_tokens: 10, completion_tokens: 3 } },
+        '[DONE]',
+      ]);
+    };
+    const events = [];
+    const result = await streamChatWithAi({
+      messages: [{ role: 'user', content: 'iPhone önerir misin?' }],
+      context: {
+        page: 'models',
+        phoneId: '14934',
+        watchlistIds: ['14934'],
+        criteria: { max: 40000, brands: ['apple'], weights: { camera: 60, battery: 40 }, profileName: 'Özel seçim' },
+      },
+    }, (ev) => events.push(ev));
+    assert.equal(bodies.length, 2, 'araç çağrısı + final yanıt için iki akış isteği gerekir');
+    assert.equal(result.source, 'ai');
+    assert.equal(result.model, 'akis:free');
+    assert.match(result.answer, /Öne çıkan seçenek:/);
+    assert.ok(selectedName && result.answer.includes(selectedName));
+    assert.ok(result.preselect.length > 0, 'ön seçim listesi dönmeli');
+    assert.equal(result.preselect[0].name, selectedName);
+    assert.deepEqual(result.toolsUsed, ['search_phones']);
+    assert.equal(result.contextUsed.phoneId, '14934');
+    assert.equal(result.contextUsed.watchlistCount, 1);
+    assert.equal(result.contextUsed.hasCriteria, true);
+    const systemPrompt = bodies[0].messages[0].content;
+    assert.ok(systemPrompt.includes('Kullanıcı bağlamı'));
+    assert.ok(systemPrompt.includes('14934'));
+    assert.ok(systemPrompt.includes('Kullanıcının izleme listesi'));
+    assert.ok(systemPrompt.includes('Kullanıcının arama kriterleri'));
+    assert.equal(events[0].type, 'start');
+    assert.ok(events.some((e) => e.type === 'status' && e.tool === 'search_phones'));
+    assert.ok(events.some((e) => e.type === 'delta' && /Öne çıkan/.test(e.text || '')));
+    const done = events.find((e) => e.type === 'done');
+    assert.ok(done && done.result.answer === result.answer);
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetAiState();
+    restoreAiEnv(snap);
+  }
+});
+
+test('Faz 4 arayüz bağlantıları: akış ucu, bağlam çubuğu, ön seçim ve Asistana Sor girişleri', () => {
+  const serverSrc = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.ok(serverSrc.includes('chat\\/stream') || serverSrc.includes('chat/stream'));
+  assert.ok(serverSrc.includes('application/x-ndjson'));
+  assert.ok(serverSrc.includes('X-Accel-Buffering'));
+  assert.ok(serverSrc.includes('streamChatWithAi'));
+  const modellerHtml = fs.readFileSync(new URL('../public/modeller.html', import.meta.url), 'utf8');
+  assert.ok(modellerHtml.includes('id="ai-chat-context"'));
+  const modellerSrc = fs.readFileSync(new URL('../public/modeller.js', import.meta.url), 'utf8');
+  for (const needle of ['/api/ai/chat/stream', 'parseChatCriteriaFromUrl', 'chatContextPayload', 'ai-preselect', 'watchlistIds', "watchlist:change"]) {
+    assert.ok(modellerSrc.includes(needle), `modeller.js eksik: ${needle}`);
+  }
+  const sonuclar = fs.readFileSync(new URL('../public/sonuclar.html', import.meta.url), 'utf8');
+  assert.ok(sonuclar.includes('id="ask-assistant-btn"'));
+  const resultsSrc = fs.readFileSync(new URL('../public/js/results-page.js', import.meta.url), 'utf8');
+  assert.ok(resultsSrc.includes('ask-assistant-btn') && resultsSrc.includes('profileName='));
+  assert.ok(resultsSrc.includes('buildResultsQuery'), 'results-page.js buildResultsQuery içe aktarmalı');
+  const izleme = fs.readFileSync(new URL('../public/izleme.html', import.meta.url), 'utf8');
+  assert.ok(izleme.includes('modeller.html#asistan'));
+  const css = fs.readFileSync(new URL('../public/styles.css', import.meta.url), 'utf8');
+  assert.ok(css.includes('.ai-cursor') && css.includes('.ai-preselect') && css.includes('.ai-chat-context'));
 });
 
 await testAsync('AI ağ hatası/erişim hatası kullanıcıya Türkçe ve yedekli hata döndürür', async () => {

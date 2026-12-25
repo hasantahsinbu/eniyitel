@@ -3,7 +3,7 @@
    ========================================================================== */
 import { $, $$, esc, icon, fmtWeight } from './util.js';
 import { state } from './state.js';
-import { criteriaBudgetText, buildEditUrl, buildResultsUrl, parseCriteriaFromUrl } from './navigation.js';
+import { criteriaBudgetText, buildEditUrl, buildResultsUrl, buildResultsQuery, parseCriteriaFromUrl } from './navigation.js';
 import { prioName } from './form-ui.js';
 import { renderList, syncCompareButtons, updateCompareBar, openCompareModal } from './render.js';
 import { startSearch, continueScan, stopScan } from './scan.js';
@@ -31,6 +31,11 @@ export function renderCriteriaBar(c) {
   if (edit) edit.href = buildEditUrl(c);
   const fresh = $('#new-search-btn');
   if (fresh) fresh.href = c.foldable ? 'katlanabilir.html#bul' : 'index.html#bul';
+  const ask = $('#ask-assistant-btn');
+  if (ask) {
+    const query = buildResultsQuery(c) + (c.profileName ? `&profileName=${encodeURIComponent(c.profileName)}` : '');
+    ask.href = `modeller.html?${query}#asistan`;
+  }
   if (c.foldable) {
     $$('#site-nav a').forEach((a) => {
       const on = a.getAttribute('href') === 'katlanabilir.html';

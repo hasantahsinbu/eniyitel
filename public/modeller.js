@@ -76,7 +76,10 @@
     pendingPolls: new Set(),
     liveTimer: null,
     modelsSig: null,
-    chat: { messages: [], history: [], busy: false },
+    chat: {
+      messages: [], history: [], busy: false, pending: null,
+      context: null, contextDismissed: false,
+    },
     chatAvailable: false,
   };
 
@@ -97,6 +100,7 @@
       fetchJson('/api/ai/status'),
     ]);
     initAiChat(aiStatus);
+    refreshChatContext();
 
     if (modelsData && Array.isArray(modelsData.models)) {
       applyModelsPayload(modelsData, { fromLive: false });
@@ -820,12 +824,146 @@
       .replace(/\r?\n/g, '<br>');
   }
 
+  const CHAT_WATCH_KEY = 'eniyitel_watchlist_v1';
+  const cleanChatId = (v) => String(v ?? '').replace(/[^\d]/g, '').slice(0, 24);
+
+  function readChatWatchlist() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(CHAT_WATCH_KEY) || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch { return []; }
+  }
+
+  function chatContextPayload() {
+    const ctx = state.chat.context;
+    if (!ctx) return undefined;
+    const payload = { page: 'models' };
+    if (ctx.phoneId) payload.phoneId = ctx.phoneId;
+    if (Array.isArray(ctx.watchlistIds) && ctx.watchlistIds.length) payload.watchlistIds = ctx.watchlistIds;
+    if (ctx.criteria) payload.criteria = ctx.criteria;
+    return payload;
+  }
+
+  function parseChatCriteriaFromUrl() {
+    let params;
+    try { params = new URLSearchParams(location.search); } catch { return null; }
+    const keys = ['min', 'max', 'brands', 'foldable', 'w', 'p', 'profileName'];
+    if (!keys.some((k) => params.has(k))) return null;
+    const toBudget = (v) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+    };
+    let min = toBudget(params.get('min')) || 0;
+    let max = toBudget(params.get('max'));
+    if (min && max && min > max) [min, max] = [max, min];
+    const brands = String(params.get('brands') || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter((s) => /^[a-z0-9-]{1,40}$/.test(s))
+      .slice(0, 12);
+    const foldable = ['1', 'true'].includes(String(params.get('foldable') || '').toLowerCase());
+    let weights = {};
+    if (params.get('w')) {
+      try {
+        const raw = JSON.parse(params.get('w'));
+        if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+          for (const [key, value] of Object.entries(raw)) {
+            const n = Number(value);
+            if (/^[a-z][a-zA-Z0-9]{1,24}$/.test(key) && Number.isFinite(n) && n > 0 && n <= 100) weights[key] = n;
+          }
+        }
+      } catch { weights = {}; }
+    }
+    if (!min && !max && !brands.length && !foldable && !Object.keys(weights).length) return null;
+    const profileName = params.get('profileName')
+      ? String(params.get('profileName')).slice(0, 60)
+      : null;
+    return {
+      min,
+      max,
+      foldable,
+      brands,
+      ...(Object.keys(weights).length ? { weights } : {}),
+      ...(profileName ? { profileName } : {}),
+    };
+  }
+
+  function chatCriteriaText(c) {
+    if (!c) return '';
+    const bits = [];
+    if (c.min && c.max) bits.push(`${tl(c.min)}–${tl(c.max)}`);
+    else if (c.max != null) bits.push(`${tl(c.max)}’ye kadar`);
+    else if (c.min > 0) bits.push(`${tl(c.min)} ve üzeri`);
+    if (c.foldable) bits.push('Katlanabilir');
+    if (Array.isArray(c.brands) && c.brands.length) {
+      bits.push(c.brands.length <= 2 ? c.brands.join(', ') : `${c.brands.length} marka`);
+    }
+    if (c.profileName) bits.push(c.profileName);
+    return bits.join(' · ') || 'Arama kriterleri';
+  }
+
+  function renderChatContext() {
+    const el = $('#ai-chat-context');
+    if (!el) return;
+    const ctx = state.chatAvailable ? state.chat.context : null;
+    if (!ctx || (!ctx.phoneId && !(ctx.watchlistIds || []).length && !ctx.criteria)) {
+      el.classList.add('hidden');
+      el.innerHTML = '';
+      return;
+    }
+    const chips = [];
+    if (ctx.phoneId) {
+      chips.push(`<span class="ai-context-chip">${icon('display')} ${esc(ctx.phoneName || `Telefon #${ctx.phoneId}`)}</span>`);
+    }
+    if ((ctx.watchlistIds || []).length) {
+      chips.push(`<span class="ai-context-chip">${icon('watch')} İzleme listesi · ${ctx.watchlistIds.length} telefon</span>`);
+    }
+    if (ctx.criteria) {
+      chips.push(`<span class="ai-context-chip">${icon('search')} ${esc(chatCriteriaText(ctx.criteria))}</span>`);
+    }
+    el.innerHTML = `<span class="ai-context-label">${icon('info')} Bağlam</span>${chips.join('')}<button type="button" class="link-btn" id="ai-context-clear">Bağlamı temizle</button>`;
+    el.classList.remove('hidden');
+  }
+
+  async function refreshChatContext() {
+    if (state.chat.contextDismissed) {
+      state.chat.context = null;
+      renderChatContext();
+      return;
+    }
+    let phoneId = null;
+    try { phoneId = cleanChatId(new URLSearchParams(location.search).get('phone')) || null; } catch { /* adres okunamadı */ }
+    const criteria = parseChatCriteriaFromUrl();
+    const entries = readChatWatchlist();
+    const watchlistIds = [];
+    let phoneName = null;
+    for (const item of entries) {
+      const id = cleanChatId(item?.id);
+      if (!id) continue;
+      if (!watchlistIds.includes(id)) watchlistIds.push(id);
+      if (phoneId && id === phoneId && item?.name) phoneName = String(item.name).slice(0, 120);
+      if (watchlistIds.length >= 12) break;
+    }
+    if (phoneId && !phoneName) {
+      try {
+        const data = await fetchJson(`/api/phones?ids=${encodeURIComponent(phoneId)}`);
+        const found = Array.isArray(data?.items) ? data.items.find((x) => String(x.id) === phoneId) : null;
+        if (found?.name) phoneName = String(found.name);
+      } catch { /* ad bulunamazsa kimlikle gösterilir */ }
+    }
+    if (state.chat.contextDismissed) return;
+    state.chat.context = phoneId || watchlistIds.length || criteria
+      ? { phoneId, phoneName, watchlistIds, criteria }
+      : null;
+    renderChatContext();
+  }
+
   function initAiChat(status) {
     state.chatAvailable = !!status?.enabled;
     const modelEl = $('#ai-chat-model');
     if (modelEl) {
       modelEl.textContent = state.chatAvailable
-        ? (status.models?.length > 1 ? 'Ücretsiz modeller · yedekli' : `Ücretsiz model${status.model ? ' · ' + status.model : ''}`)
+        ? (status.models?.length > 1 ? 'Ücretsiz modeller · yedekli · canlı akış' : `Ücretsiz model${status.model ? ' · ' + status.model : ''} · canlı akış`)
         : 'Şu an kapalı';
     }
     if (!state.chatAvailable) {
@@ -839,6 +977,7 @@
     } else {
       renderChat();
     }
+    renderChatContext();
     updateChatControls();
   }
 
@@ -850,6 +989,31 @@
     if (send) send.disabled = disabled;
     if (input) input.disabled = disabled;
     reset?.classList.toggle('hidden', state.chat.busy || !state.chat.messages.length);
+  }
+
+  function chatPreselectHtml(m) {
+    const list = Array.isArray(m.preselect) ? m.preselect : [];
+    if (!list.length) return '';
+    const cards = list.map((p) => {
+      const price = p.price ? tl(p.price) : null;
+      return `<div class="ai-preselect-card">
+        <div class="ai-preselect-info">
+          <b>${esc(p.name || 'Telefon')}</b>
+          <small>${esc([p.makerName, price].filter(Boolean).join(' · ') || 'Fiyat bilgisi önbellekte yok')}</small>
+        </div>
+        <div class="ai-preselect-actions">
+          <button type="button" class="ai-phone-chip" data-chat-phone="${esc(p.id)}">${icon('display')} Detay</button>
+          ${watchButton({ id: p.id, name: p.name || 'Telefon', makerName: p.makerName || '', price: p.price ?? null }, 'icon')}
+        </div>
+      </div>`;
+    }).join('');
+    return `<div class="ai-preselect" aria-label="AI ön seçimi">
+      <div class="ai-preselect-head">
+        <span class="ai-badge">${icon('spark')} AI ön seçimi</span>
+        <span>Yanıttaki kaynaklardan öne çıkanlar</span>
+      </div>
+      <div class="ai-preselect-grid">${cards}</div>
+    </div>`;
   }
 
   function renderChat() {
@@ -874,25 +1038,111 @@
         </div>`);
         continue;
       }
-      const phones = Array.isArray(m.phones) && m.phones.length
-        ? `<div class="ai-chat-phones">${m.phones.map((p) => `<button type="button" class="ai-phone-chip" data-chat-phone="${esc(p.id)}">${icon('display')} ${esc(p.name)}${p.price ? ` · ${tl(p.price)}` : ''}</button>`).join('')}</div>`
+      const preselect = chatPreselectHtml(m);
+      const preselectedIds = new Set((Array.isArray(m.preselect) ? m.preselect : []).map((p) => String(p.id)));
+      const restPhones = (Array.isArray(m.phones) ? m.phones : []).filter((p) => !preselectedIds.has(String(p.id)));
+      const phones = restPhones.length
+        ? `<div class="ai-chat-phones">${restPhones.map((p) => `<button type="button" class="ai-phone-chip" data-chat-phone="${esc(p.id)}">${icon('display')} ${esc(p.name)}${p.price ? ` · ${tl(p.price)}` : ''}</button>`).join('')}</div>`
         : '';
+      const ctxBits = [];
+      if (m.contextUsed?.phoneId) ctxBits.push('telefon');
+      if (m.contextUsed?.watchlistCount > 0) ctxBits.push('izleme listesi');
+      if (m.contextUsed?.hasCriteria) ctxBits.push('arama kriterleri');
       const meta = m.used
-        ? `<div class="ai-chat-meta">${icon('globe')} GSMArena + Akakçe verilerine dayanır${m.model ? ` · ${esc(m.model)}` : ''}</div>`
+        ? `<div class="ai-chat-meta">${icon('globe')} GSMArena + Akakçe verilerine dayanır${ctxBits.length ? ` · bağlam: ${esc(ctxBits.join(', '))}` : ''}${m.model ? ` · ${esc(m.model)}` : ''}</div>`
         : '';
       parts.push(`<div class="ai-chat-msg assistant">
         <div class="ai-chat-avatar">${icon('spark')}</div>
-        <div class="ai-chat-bubble">${fmtChatText(m.content)}${phones}${meta}</div>
+        <div class="ai-chat-bubble">${fmtChatText(m.content)}${preselect}${phones}${meta}</div>
       </div>`);
     }
-    if (state.chat.busy) {
-      parts.push(`<div class="ai-chat-msg assistant thinking">
+    if (state.chat.pending) {
+      const p = state.chat.pending;
+      const hasText = !!p.content;
+      parts.push(`<div class="ai-chat-msg assistant streaming">
         <div class="ai-chat-avatar">${icon('spark')}</div>
-        <div class="ai-chat-bubble"><span class="ai-spinner"></span> Katalog ve kaynaklar kontrol ediliyor…</div>
+        <div class="ai-chat-bubble">
+          <div class="ai-chat-stream-status${hasText ? ' hidden' : ''}" id="ai-chat-stream-status">
+            <span class="ai-spinner"></span><span data-stream-status>${esc(p.status || 'Katalog ve kaynaklar kontrol ediliyor…')}</span>
+          </div>
+          <div class="ai-chat-stream-text${hasText ? '' : ' hidden'}" id="ai-chat-stream-text">${hasText ? fmtChatText(p.content) : ''}<span class="ai-cursor" aria-hidden="true"></span></div>
+        </div>
       </div>`);
     }
     log.innerHTML = parts.join('');
     log.scrollTop = log.scrollHeight;
+  }
+
+  function updateStreamingUi() {
+    const p = state.chat.pending;
+    if (!p) return;
+    const statusEl = $('#ai-chat-stream-status');
+    const textEl = $('#ai-chat-stream-text');
+    if (!statusEl || !textEl) {
+      renderChat();
+      return;
+    }
+    const hasText = !!p.content;
+    statusEl.classList.toggle('hidden', hasText);
+    textEl.classList.toggle('hidden', !hasText);
+    const statusSpan = statusEl.querySelector('[data-stream-status]');
+    if (statusSpan) statusSpan.textContent = p.status || 'Katalog ve kaynaklar kontrol ediliyor…';
+    textEl.innerHTML = hasText ? fmtChatText(p.content) + '<span class="ai-cursor" aria-hidden="true"></span>' : '';
+    const log = $('#ai-chat-log');
+    if (log) log.scrollTop = log.scrollHeight;
+  }
+
+  function applyChatResult(data) {
+    state.chat.history.push({ role: 'assistant', content: data.answer });
+    if (state.chat.history.length > 8) state.chat.history = state.chat.history.slice(-8);
+    state.chat.messages.push({
+      role: 'assistant',
+      content: data.answer,
+      phones: Array.isArray(data.phones) ? data.phones : [],
+      preselect: Array.isArray(data.preselect) ? data.preselect : [],
+      model: data.model || null,
+      used: Array.isArray(data.toolsUsed) && data.toolsUsed.length > 0,
+      contextUsed: data.contextUsed || null,
+    });
+  }
+
+  async function readNdjsonStream(res, onEvent) {
+    const parseLine = (line) => {
+      const s = String(line || '').trim();
+      if (!s) return;
+      try { onEvent(JSON.parse(s)); } catch { /* bozuk satırı atla */ }
+    };
+    if (!res.body || typeof res.body.getReader !== 'function') {
+      const text = await res.text();
+      for (const line of text.split('\n')) parseLine(line);
+      return;
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let idx;
+      while ((idx = buffer.indexOf('\n')) >= 0) {
+        parseLine(buffer.slice(0, idx));
+        buffer = buffer.slice(idx + 1);
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) parseLine(buffer);
+  }
+
+  async function requestChatJson(payload) {
+    const res = await fetch('/api/ai/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.answer) throw new Error(data?.error || 'Asistan şu an yanıt veremiyor. Biraz sonra tekrar dene.');
+    return data;
   }
 
   async function sendChatMessage(raw) {
@@ -911,25 +1161,69 @@
       input.value = '';
       input.style.height = 'auto';
     }
+    state.chat.pending = { content: '', status: 'Katalog ve kaynaklar kontrol ediliyor…' };
     renderChat();
     updateChatControls();
     try {
-      const res = await fetch('/api/ai/chat', {
+      const payload = { messages: state.chat.history.slice(-8) };
+      const context = chatContextPayload();
+      if (context) payload.context = context;
+
+      let doneResult = null;
+      let streamError = null;
+      const handleEvent = (ev) => {
+        if (!ev || typeof ev !== 'object') return;
+        if (ev.type === 'delta' && typeof ev.text === 'string') {
+          state.chat.pending.content += ev.text;
+          updateStreamingUi();
+        } else if (ev.type === 'reset') {
+          state.chat.pending.content = '';
+          updateStreamingUi();
+        } else if (ev.type === 'status' && ev.message) {
+          state.chat.pending.status = String(ev.message);
+          updateStreamingUi();
+        } else if (ev.type === 'done' && ev.result) {
+          doneResult = ev.result;
+        } else if (ev.type === 'error') {
+          streamError = new Error(ev.error || 'Asistan şu an yanıt veremiyor. Biraz sonra tekrar dene.');
+        }
+      };
+
+      const res = await fetch('/api/ai/chat/stream', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ messages: state.chat.history.slice(-8) }),
+        headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
+        body: JSON.stringify(payload),
       });
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.answer) throw new Error(data?.error || 'Asistan şu an yanıt veremiyor. Biraz sonra tekrar dene.');
-      state.chat.history.push({ role: 'assistant', content: data.answer });
-      if (state.chat.history.length > 8) state.chat.history = state.chat.history.slice(-8);
-      state.chat.messages.push({
-        role: 'assistant',
-        content: data.answer,
-        phones: Array.isArray(data.phones) ? data.phones : [],
-        model: data.model || null,
-        used: Array.isArray(data.toolsUsed) && data.toolsUsed.length > 0,
-      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        if ([404, 405, 501].includes(res.status)) {
+          doneResult = await requestChatJson(payload);
+        } else {
+          throw new Error(data?.error || 'Asistan şu an yanıt veremiyor. Biraz sonra tekrar dene.');
+        }
+      } else {
+        const ctype = String(res.headers?.get?.('content-type') || '');
+        if (ctype.includes('ndjson')) {
+          await readNdjsonStream(res, handleEvent);
+        } else {
+          const rawText = await res.text();
+          let data = null;
+          try { data = JSON.parse(rawText); } catch { data = null; }
+          if (data?.answer) {
+            doneResult = data;
+          } else {
+            for (const line of rawText.split('\n')) {
+              const s = line.trim();
+              if (!s) continue;
+              try { handleEvent(JSON.parse(s)); } catch { /* bozuk satırı atla */ }
+            }
+          }
+        }
+      }
+      if (streamError) throw streamError;
+      if (!doneResult?.answer) throw new Error('Asistan şu an yanıt veremiyor. Biraz sonra tekrar dene.');
+      state.chat.pending = null;
+      applyChatResult(doneResult);
     } catch (err) {
       console.error('[ai-chat]', err);
       // Başarısız turu API geçmişinden çıkar; kullanıcının mesajı ekranda kalır
@@ -938,6 +1232,7 @@
       state.chat.messages.push({ role: 'assistant', content: err.message || 'Bağlantı hatası. Biraz sonra tekrar dene.', error: true });
     } finally {
       state.chat.busy = false;
+      state.chat.pending = null;
       renderChat();
       updateChatControls();
       const log = $('#ai-chat-log');
@@ -978,6 +1273,23 @@
       state.chat.history = [];
       renderChat();
       updateChatControls();
+    });
+    $('#ai-chat-context')?.addEventListener('click', (e) => {
+      if (!e.target.closest('#ai-context-clear')) return;
+      state.chat.contextDismissed = true;
+      state.chat.context = null;
+      try {
+        const url = new URL(location.href);
+        for (const key of ['phone', 'min', 'max', 'brands', 'foldable', 'w', 'p', 'profileName']) {
+          url.searchParams.delete(key);
+        }
+        history.replaceState(null, '', url.pathname + url.search + url.hash);
+      } catch { /* adres güncellenemediyse bağlam yine de temizlendi */ }
+      renderChatContext();
+      toast('Sohbet bağlamı temizlendi.');
+    });
+    document.addEventListener('watchlist:change', () => {
+      refreshChatContext();
     });
     $('#ai-chat-log')?.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-chat-phone]');

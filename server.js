@@ -11,7 +11,7 @@ import { getAkakceSourceStatus } from './lib/akakce.js';
 import { getGsmSourceStatus } from './lib/gsmarena.js';
 import { listModels, startLiveRefresh, getLiveStatus } from './lib/models.js';
 import { getPollResults, castVote } from './lib/polls.js';
-import { getAiStatus, parseQueryWithAi, explainPhones, chatWithAi, checkRateLimit, AiError } from './lib/ai.js';
+import { getAiStatus, parseQueryWithAi, explainPhones, chatWithAi, streamChatWithAi, checkRateLimit, AiError } from './lib/ai.js';
 import { loadEnv } from './lib/env.js';
 import { getPhonePageData, renderPhonePage, renderPhoneNotFound, renderRobotsTxt, renderSitemapXml } from './lib/phone-page.js';
 import { phonePath, parsePhonePath } from './lib/phone-url.js';
@@ -202,7 +202,7 @@ async function handleRequest(req, res) {
   const { pathname } = url;
 
   // Yapay zekâ uçları: tarayıcıdan gelen istekler sunucudaki OpenRouter istemcisine gider
-  const aiMatch = /^\/api\/ai\/(parse|explain|chat)$/.exec(pathname);
+  const aiMatch = /^\/api\/ai\/(parse|explain|chat\/stream|chat)$/.exec(pathname);
   if (req.method === 'POST' && aiMatch) {
     const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || 'anon';
     const rate = checkRateLimit('ai:' + ip);
@@ -228,6 +228,66 @@ async function handleRequest(req, res) {
       });
       return;
     }
+    if (action === 'chat/stream') {
+      if (!getAiStatus().enabled) {
+        json(res, 503, {
+          error: 'Yapay zekâ şu an kapalı. Normal aramayı kullanabilirsin.',
+          code: 'ai_disabled',
+          fallback: true,
+        });
+        return;
+      }
+      res.writeHead(200, {
+        'Content-Type': 'application/x-ndjson; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        'X-Accel-Buffering': 'no',
+        'X-Content-Type-Options': 'nosniff',
+        Connection: 'keep-alive',
+      });
+      if (req.socket && typeof req.socket.setNoDelay === 'function') req.socket.setNoDelay(true);
+      if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+      let closed = false;
+      const abort = new AbortController();
+      const markClosed = () => {
+        if (!closed && !res.writableEnded) {
+          closed = true;
+          abort.abort();
+        }
+      };
+      res.on('close', markClosed);
+      req.on('aborted', markClosed);
+      const emit = (event) => {
+        if (closed || res.writableEnded) return;
+        try {
+          res.write(JSON.stringify(event) + '\n');
+        } catch {
+          closed = true;
+        }
+      };
+
+      try {
+        await streamChatWithAi(body, emit, { signal: abort.signal, shouldCancel: () => closed });
+      } catch (err) {
+        if (!closed) {
+          if (err instanceof AiError) {
+            if (err.code !== 'ai_aborted') {
+              const payload = { type: 'error', error: err.message, code: err.code, fallback: true };
+              if (err.upstreamStatus != null) payload.upstreamStatus = err.upstreamStatus;
+              if (err.retryAfterSec != null) payload.retryAfterSec = err.retryAfterSec;
+              emit(payload);
+            }
+          } else {
+            console.error('[ai] chat/stream hatası:', err);
+            emit({ type: 'error', error: 'Yapay zekâ isteği işlenemedi. Normal aramayı kullanabilirsin.', code: 'ai_error', fallback: true });
+          }
+        }
+      } finally {
+        if (!res.writableEnded) res.end();
+      }
+      return;
+    }
+
     try {
       let result;
       if (action === 'parse') result = await parseQueryWithAi(body.query);
