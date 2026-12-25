@@ -1985,4 +1985,252 @@ test('sayfalar ve betikler CSP uyumlu: satır içi script/olay işleyicisi yok, 
   }
 });
 
+
+console.log('\nFaz 6 — PWA, tema ve erişilebilirlik');
+const publicFile = (rel) => fs.readFileSync(new URL('../public/' + rel, import.meta.url));
+const pngInfo = (buf) => ({
+  signature: buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+  width: buf.readUInt32BE(16),
+  height: buf.readUInt32BE(20),
+});
+
+test('PWA manifesti, ikon dosyaları ve çevrimdışı sayfa bütünlüğü', () => {
+  const manifest = JSON.parse(publicFile('manifest.webmanifest').toString('utf8'));
+  assert.equal(manifest.id, '/');
+  assert.equal(manifest.start_url, '/');
+  assert.equal(manifest.scope, '/');
+  assert.equal(manifest.display, 'standalone');
+  assert.equal(manifest.lang, 'tr');
+  assert.ok(manifest.name.includes('En İyi Tel') && manifest.short_name.length <= 12);
+  assert.ok(manifest.description.length > 20);
+  const icons = new Map(manifest.icons.map((x) => [x.src, x]));
+  assert.deepEqual([...icons.keys()].sort(), ['/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon-maskable-512.png']);
+  for (const [src, icon] of icons) {
+    const info = pngInfo(publicFile(src.slice(1)));
+    const [w, h] = icon.sizes.split('x').map(Number);
+    assert.ok(info.signature, `${src}: PNG imzası yok`);
+    assert.equal(info.width, w, `${src}: genişlik`);
+    assert.equal(info.height, h, `${src}: yükseklik`);
+    assert.equal(icon.type, 'image/png');
+  }
+  assert.equal(icons.get('/icons/icon-maskable-512.png').purpose, 'maskable');
+  const apple = pngInfo(publicFile('icons/apple-touch-icon.png'));
+  assert.ok(apple.signature && apple.width === 180 && apple.height === 180);
+  const offline = publicFile('offline.html').toString('utf8');
+  for (const token of [
+    '<html lang="tr">', '<link rel="manifest" href="/manifest.webmanifest">', '<script src="/theme-init.js"></script>',
+    '<main id="main-content" tabindex="-1"', 'class="skip-link" href="#main-content"', 'id="theme-toggle"',
+    'src="/menu.js"', 'id="i-wifi-off"', 'id="i-sun"', 'id="i-moon"', 'id="i-auto"',
+  ]) {
+    assert.ok(offline.includes(token), `offline.html eksik: ${token}`);
+  }
+  assert.ok(offline.indexOf('/theme-init.js') < offline.indexOf('/styles.css'), 'offline.html tema betiği CSS öncesi olmalı');
+  for (const script of ['index.html', 'efsaneler.html', 'markalar.html', 'sozluk.html', 'modeller.html', 'izleme.html']) {
+    assert.ok(publicFile(script).toString('utf8').includes('/manifest.webmanifest'), `${script}: manifest bağlantısı yok`);
+  }
+});
+
+test('service worker uygulama kabuğunu önbelleğe alır; API, sw.js ve GET dışı istekleri dışlar', () => {
+  const sw = publicFile('sw.js').toString('utf8');
+  const listMatch = sw.match(/const CORE_ASSETS = \[([\s\S]*?)\];/);
+  assert.ok(listMatch, 'CORE_ASSETS bulunamadı');
+  const assets = [...listMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  assert.ok(assets.length >= 30, `çekirdek varlık sayısı az: ${assets.length}`);
+  for (const asset of assets) {
+    assert.ok(asset.startsWith('/'), `göreli varlık: ${asset}`);
+    assert.equal(asset.startsWith('/api/'), false, `API önbelleğe alınmamalı: ${asset}`);
+    assert.notEqual(asset, '/sw.js');
+    const rel = asset === '/' ? 'index.html' : asset.slice(1);
+    assert.ok(fs.existsSync(new URL('../public/' + rel, import.meta.url)), `CORE_ASSETS eksik dosya: ${asset}`);
+  }
+  for (const required of ['/offline.html', '/theme-init.js', '/js/modal.js', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon-maskable-512.png', '/efsaneler.js', '/markalar.js', '/sozluk.js']) {
+    assert.ok(assets.includes(required), `CORE_ASSETS eksik: ${required}`);
+  }
+  for (const token of [
+    "self.addEventListener('install'", 'cache.addAll', 'self.skipWaiting()',
+    "self.addEventListener('activate'", 'caches.keys()', "key.startsWith('eniyitel-core-')", 'caches.delete(key)', 'self.clients.claim()',
+    'isCacheableResponse', "response.type === 'basic'", "request.method !== 'GET'", 'url.origin !== self.location.origin',
+    "url.pathname.startsWith('/api/')", "url.pathname === '/sw.js'", "request.mode === 'navigate'",
+    'handleNavigation', 'handleStatic', 'offlineFallback', 'caches.match(OFFLINE_URL)', 'ignoreSearch: true',
+    "self.addEventListener('fetch'", 'event.respondWith', 'SKIP_WAITING',
+  ]) {
+    assert.ok(sw.includes(token), `sw.js eksik: ${token}`);
+  }
+  const methodGuard = sw.indexOf("request.method !== 'GET'");
+  const apiGuard = sw.indexOf("url.pathname.startsWith('/api/')");
+  const respond = sw.indexOf('event.respondWith(');
+  assert.ok(methodGuard > 0 && apiGuard > methodGuard && respond > apiGuard, 'fetch koruma kontrolleri respondWith öncesinde olmalı');
+});
+
+test('server.js manifest ve service worker için MIME/önbellek başlıkları üretir', () => {
+  const serverSrc = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.ok(serverSrc.includes("'.webmanifest': 'application/manifest+json; charset=utf-8'"));
+  assert.ok(serverSrc.includes("const isServiceWorker = rel === '/sw.js';"));
+  assert.ok(serverSrc.includes("headers['Service-Worker-Allowed'] = '/';"));
+  assert.ok(serverSrc.includes("'no-cache, no-store, must-revalidate'"));
+  assert.ok(serverSrc.includes("ext === '.webmanifest'"));
+  assert.ok(serverSrc.includes("'public, max-age=3600'"));
+});
+
+function bootTheme(initialStored = null, systemLight = false) {
+  const store = new Map();
+  if (initialStored !== null) store.set('eniyitel-theme', initialStored);
+  const attrs = {};
+  const meta = { content: '#070a10', setAttribute(k, v) { if (k === 'content') this.content = String(v); } };
+  const root = { style: {}, setAttribute(k, v) { attrs[k] = String(v); } };
+  let matches = !!systemLight;
+  let changeListener = null;
+  const media = {
+    get matches() { return matches; },
+    addEventListener(type, fn) { if (type === 'change') changeListener = fn; },
+  };
+  const winListeners = {};
+  const events = [];
+  const document = {
+    documentElement: root,
+    querySelector: (sel) => (/theme-color/.test(sel) ? meta : null),
+    dispatchEvent: (ev) => events.push(ev),
+  };
+  const window = {
+    matchMedia: (q) => { assert.ok(q.includes('prefers-color-scheme')); return media; },
+    addEventListener: (type, fn) => { winListeners[type] = fn; },
+  };
+  const localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+  };
+  const sandbox = {
+    window, document, localStorage, console,
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
+  };
+  vm.runInNewContext(publicFile('theme-init.js').toString('utf8'), sandbox);
+  return {
+    api: window.EnIyiTelTheme, attrs, meta, root, events, store, winListeners,
+    setSystem(isLight) { matches = !!isLight; if (changeListener) changeListener({ matches }); },
+  };
+}
+
+test('theme-init.js tercihi yükler, döngü yapar, sistem değişimini ve sekmeler arası depolamayı izler', () => {
+  const t = bootTheme('light', false);
+  assert.equal(t.attrs['data-theme-pref'], 'light');
+  assert.equal(t.attrs['data-theme'], 'light');
+  assert.equal(t.meta.content, '#f4f6fa');
+  assert.equal(t.root.style.colorScheme, 'light');
+  assert.deepEqual(JSON.parse(JSON.stringify(t.api.getState())), { preference: 'light', resolved: 'light' });
+  assert.equal(t.events.at(-1).type, 'eniyitel:themechange');
+
+  const dark = t.api.cycle();
+  assert.equal(dark.preference, 'dark');
+  assert.equal(dark.resolved, 'dark');
+  assert.equal(t.store.get('eniyitel-theme'), 'dark');
+  assert.equal(t.meta.content, '#070a10');
+
+  const sys = t.api.cycle();
+  assert.equal(sys.preference, 'system');
+  assert.equal(t.store.get('eniyitel-theme'), 'system');
+  assert.equal(t.attrs['data-theme'], 'dark');
+
+  t.setSystem(true);
+  assert.equal(t.attrs['data-theme'], 'light');
+  assert.equal(t.meta.content, '#f4f6fa');
+  t.setSystem(false);
+  assert.equal(t.attrs['data-theme'], 'dark');
+
+  t.winListeners.storage({ key: 'eniyitel-theme', newValue: 'light' });
+  assert.equal(t.attrs['data-theme-pref'], 'light');
+  assert.equal(t.attrs['data-theme'], 'light');
+  t.winListeners.storage({ key: 'baska-anahtar', newValue: 'dark' });
+  assert.equal(t.attrs['data-theme-pref'], 'light');
+
+  const fallback = bootTheme('gecersiz-deger', true);
+  assert.equal(fallback.attrs['data-theme-pref'], 'system');
+  assert.equal(fallback.attrs['data-theme'], 'light');
+  assert.equal(fallback.api.setPreference('dark').resolved, 'dark');
+  assert.equal(fallback.store.get('eniyitel-theme'), 'dark');
+});
+
+test('tüm statik sayfalar ve SSR telefon şablonları PWA, tema ve erişilebilirlik işaretlerini taşır', () => {
+  const pages = [
+    'index.html', 'sonuclar.html', 'efsaneler.html', 'katlanabilir.html',
+    'markalar.html', 'sozluk.html', 'modeller.html', 'izleme.html', 'offline.html',
+  ];
+  for (const name of pages) {
+    const html = publicFile(name).toString('utf8');
+    for (const token of [
+      '<meta name="theme-color" content="#070a10">', '<meta name="color-scheme" content="dark light">',
+      '<link rel="manifest" href="/manifest.webmanifest">',
+      '<link rel="icon" href="/icons/icon-192.png" type="image/png" sizes="192x192">',
+      '<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">',
+      '<script src="/theme-init.js"></script>',
+      '<a class="skip-link" href="#main-content">İçeriğe geç</a>',
+      '<main id="main-content" tabindex="-1"', 'id="theme-toggle"', 'data-theme-toggle',
+      'class="ic theme-icon theme-icon-system"', 'class="ic theme-icon theme-icon-light"', 'class="ic theme-icon theme-icon-dark"',
+      'id="i-sun"', 'id="i-moon"', 'id="i-auto"',
+    ]) {
+      assert.ok(html.includes(token), `${name} eksik: ${token}`);
+    }
+    assert.ok(html.indexOf('/theme-init.js') < html.indexOf('href="/styles.css"'), `${name}: theme-init.css öncesinde olmalı`);
+    const defined = new Set([...html.matchAll(/<symbol id="([^"]+)"/g)].map((m) => m[1]));
+    for (const m of html.matchAll(/<use href="#([^"]+)"/g)) assert.ok(defined.has(m[1]), `${name}: tanımsız ikon #${m[1]}`);
+  }
+  const phoneHtml = renderPhonePage(phoneFixture(), { siteUrl: 'https://eniyitel.example' });
+  const notFoundHtml = renderPhoneNotFound('https://eniyitel.example/');
+  for (const [label, html] of [['telefon', phoneHtml], ['bulunamadı', notFoundHtml]]) {
+    for (const token of [
+      '<link rel="manifest" href="/manifest.webmanifest">', '<script src="/theme-init.js"></script>',
+      '<a class="skip-link" href="#main-content">İçeriğe geç</a>', '<main id="main-content" tabindex="-1"',
+      'id="theme-toggle"', 'class="ic theme-icon theme-icon-light"', 'id="i-sun"', 'id="i-moon"', 'id="i-auto"',
+    ]) {
+      assert.ok(html.includes(token), `SSR ${label} eksik: ${token}`);
+    }
+    assert.ok(html.indexOf('/theme-init.js') < html.indexOf('href="/styles.css"'), `SSR ${label}: theme-init.css öncesinde olmalı`);
+  }
+});
+
+test('stil dosyası açık tema, odak halkası, içeriğe geç bağlantısı ve hareket azaltma kurallarını içerir', () => {
+  const css = publicFile('styles.css').toString('utf8');
+  for (const token of [
+    '[data-theme="light"]', '--bg: #f4f6fa', '--text: #0f172a', '--ink-rgb: 15 23 42',
+    '--accent-fill: #b4ec3c', '--chart-dot-stroke: #ffffff',
+    '.skip-link', '.skip-link:focus', 'transform: translateY(0)', '.sr-only',
+    '.theme-toggle', 'html[data-theme-pref="light"] .theme-icon-light', 'html[data-theme-pref="dark"] .theme-icon-dark',
+    ':focus-visible', 'outline: 2px solid var(--accent)', '@media (prefers-reduced-motion: reduce)',
+    'animation-duration: 0.01ms !important', 'scroll-behavior: auto !important',
+  ]) {
+    assert.ok(css.includes(token), `styles.css eksik: ${token}`);
+  }
+  assert.equal(css.includes('outline: none'), false, 'styles.css içinde outline: none kalmamalı');
+  assert.ok(css.includes('[data-theme="light"] .grad { background-image:'), 'açık tema gradyan metni clip korumalı olmalı');
+  assert.ok(css.includes('[data-theme="light"] .site-header'), 'açık tema başlık zemini tanımlı olmalı');
+  assert.ok(css.includes('[data-theme="light"] .modal-backdrop'), 'açık tema modal örtüsü tanımlı olmalı');
+});
+
+test('modal betiği odak tuzağı, ilk odak, Escape ve odak geri vermeyi uygular; sayfalar bunu ortak kullanır', () => {
+  const modal = publicFile('js/modal.js').toString('utf8');
+  for (const token of [
+    'FOCUSABLE_SELECTOR', 'initModalA11y', 'focusFirst', 'getFocusable',
+    "event.key === 'Escape'", "event.key !== 'Tab'", 'event.shiftKey',
+    'restoreFocusTo', "setAttribute('aria-hidden', 'true')", "removeAttribute('aria-hidden')",
+    "document.addEventListener('keydown'", "document.addEventListener('focusin'",
+    'window.EnIyiTelModal', 'openModal', 'closeModal',
+  ]) {
+    assert.ok(modal.includes(token), `modal.js eksik: ${token}`);
+  }
+  const render = publicFile('js/render.js').toString('utf8');
+  assert.ok(render.includes("import { openModal, closeModal } from './modal.js'"));
+  assert.ok(render.includes('export { openModal, closeModal }'));
+  assert.equal(render.includes('export function openModal'), false, 'render.js eski modal tanımı kalmamalı');
+  const app = publicFile('app.js').toString('utf8');
+  assert.equal(app.includes("e.key === 'Escape'"), false, 'app.js ayrı Escape kapatması kullanmamalı');
+  const modeller = publicFile('modeller.js').toString('utf8');
+  assert.ok(modeller.includes('window.EnIyiTelModal.openModal'));
+  assert.ok(modeller.includes('window.EnIyiTelModal.closeModal'));
+  assert.equal(modeller.includes('.modal:not(.hidden)'), false, 'modeller.js ayrı modal kapatma döngüsü kullanmamalı');
+  assert.ok(publicFile('modeller.html').toString('utf8').includes('<script type="module" src="/js/modal.js"></script>'));
+  const menu = publicFile('menu.js').toString('utf8');
+  for (const token of ['initThemeToggle', 'registerServiceWorker', 'eniyitel:themechange', "navigator.serviceWorker.register('/sw.js'", 'initSkipLink']) {
+    assert.ok(menu.includes(token), `menu.js eksik: ${token}`);
+  }
+});
+
 console.log(`\n${passed} test geçti${process.exitCode ? ' — bazı testler başarısız!' : '.'}\n`);

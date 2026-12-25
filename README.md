@@ -70,6 +70,8 @@ Katalog kayıtları (`data/` klasörü) depoya dâhil olarak gelir; ancak bunlar
 
 **Modeller sayfası canlı veri:** `/modeller` açıldığında ve sunucu çalışırken 10 dakikada bir, marka listeleri arka planda internetten (GSMArena doğrudan ya da `r.jina.ai` okuyucu yedeğiyle) tazelenir; yeni modeller ve yeniden adlandırılan modeller (ör. `Fold Wide` → `Galaxy Z Fold8`) eski adlarıyla da aranabilir. Sayfadaki **“Canlı yenile”** düğmesi beklemeden tazeler; durum göstergesi güncelleme sırasında “Canlı GSMArena verileri güncelleniyor…” yazar. Model detayı açıldığında fiyat Akakçe'den, teknik özellikler GSMArena'dan her seferinde canlı çekilir; ağ hatasında son kayıt yedek kalır.
 
+**PWA, çevrimdışı destek ve tema:** Site ana ekrana kurulabilen bir PWA'dır: `/manifest.webmanifest` (192/512 px + maskable ikonlar, kısayollar) ve Apple dokunma ikonu tüm sayfalarda bağlantılıdır. `/sw.js` service worker'ı uygulama kabuğunu (`/`, tüm statik sayfalar, CSS/JS modülleri ve ikonlar) sürümlü bir önbelleğe alır; sayfa gezintilerinde ağ öncelikli çalışır, ağ yoksa önbellekteki sayfayı veya `/offline.html` yedeğini gösterir. Statik dosyalar önbellek öncelikli + arka planda tazelenir; `/api/*`, `/sw.js` ve GET dışı istekler asla önbelleğe alınmaz. Eski sürüm önbellekleri etkinleştirmede temizlenir. Tema tercihi (Sistem / Açık / Koyu) `localStorage` içinde `eniyitel-theme` anahtarıyla saklanır; `theme-init.js` CSS'ten önce çalışıp CSS değişkenlerini uygulayarak açılışta tema titremesini önler, sistem tercihi değişince otomatik güncellenir ve `<meta name="theme-color">` ile eşleşir. Tüm sayfalarda klavye kullanıcıları için **İçeriğe geç** bağlantısı, görünür odak halkaları, modal açıldığında odak tuzağı/ilk odak/Escape ile kapatma/odak geri verme ve `prefers-reduced-motion` desteği bulunur.
+
 ### Render dağıtımı ve kalıcı veri
 
 - Render Web Service için başlangıç komutu `npm start`, sağlık kontrolü `/api/health` yoludur; `PORT` ve `HOST` ortam değişkenleriyle dinler. Gizli değerleri Render ortam değişkenlerine ekle; `.env` dosyasını repoya koyma. Render bir ters vekil arkasında çalıştırdığı için `TRUST_PROXY=1` ve kendi adresin için `SITE_URL=https://...` ayarla.
@@ -116,7 +118,10 @@ Betik kesintiden sonra kaldığı yerden devam eder; taze kayıtları atlar.
 - **Efsaneler (`efsaneler.html`)**: Telefonlarla ilgili 63 efsane, marka kavgası ve tartışma; arama, kategori ve sonuç etiketi filtreleriyle. Her kartta kısa cevap, detaylı açıklama, pratik tavsiye ve dayanak bulunur.
 - **Marka Hikayeleri (`markalar.html`)**: Katalogdaki tüm markalar + sektörden çekilmiş tarihi markalar dahil 53 markanın kuruluş, yükseliş ve düşüş hikayesi. Aktif / sınırlı-niş / sektörden çekildi durum filtresi ve arama.
 - **Özellik Rehberi (`sozluk.html`)**: 8 kategoride 69 telefon terimi; “bu ne demek?” kısa cevabı, detaylı açıklama, “neye bakmalısın?” tavsiyesi ve örnek kullanım.
-- Mobil uyumlu, koyu temalı, Türkçe arayüz.
+- **Tema seçimi**: Sistem tercihini izleyen otomatik tema ile Açık ve Koyu tema arasında düğmeyle geçiş; tercih cihazda saklanır, tüm sayfalarda tutarlıdır.
+- **PWA ve çevrimdışı kullanım**: Manifest, PNG/maskable ikonlar ve service worker ile kurulabilir uygulama; çevrimdışıyken önbellekteki sayfalar ve Türkçe çevrimdışı ekranı çalışır.
+- **Erişilebilirlik**: İçeriğe geç bağlantısı, görünür klavye odakları, erişilebilir modallar (odak tuzağı, Escape, odak iadesi), ARIA etiketleri ve hareket azaltma tercihi desteği.
+- Mobil uyumlu, koyu/açık tema destekli, Türkçe arayüz.
 
 ## Nasıl çalışır?
 
@@ -225,8 +230,13 @@ public/
   sozluk.html           Özellik rehberi: 69 terim, kategori filtresi ve arama
   modeller.html         Tüm modeller (2020+) + anketler sayfası + model detay modalı
   izleme.html           İzleme listesi sayfası (localStorage + önbellek/canlı fiyat güncelleme, noindex)
-  styles.css            Tüm stiller
-  menu.js               Tüm sayfalarda ortak menü (mobil açılır menü davranışı) ve CSP uyumlu ortak görsel yedeği
+  styles.css            Tüm stiller (koyu/açık tema değişkenleri, odak, atlama bağlantısı, hareket azaltma)
+  menu.js               Tüm sayfalarda ortak menü, tema düğmesi, atlama bağlantısı, service worker kaydı ve CSP uyumlu ortak görsel yedeği
+  theme-init.js         CSS'ten önce çalışan tema başlangıcı (sistem/açık/koyu tercihini localStorage'dan uygular, titremeyi önler)
+  manifest.webmanifest  PWA manifesti (ad, kısayollar, 192/512 px ve maskable ikonlar)
+  sw.js                 Service worker (uygulama kabuğu önbelleği, ağ öncelikli sayfalar, çevrimdışı yedek, API dışlama)
+  offline.html          Çevrimdışıyken gösterilen Türkçe yedek sayfa
+  icons/                192/512 px, maskable 512 px ve Apple dokunma ikonu PNG'leri
   weights.js            Yüzde ağırlık modeli (toplam daima %100; tarayıcı + Node testleri)
   app.js                İnce ES modülü giriş noktası (build adımı gerekmez)
   js/
@@ -238,6 +248,7 @@ public/
     ai.js               AI doğal dil araması, sonuç/detay yorumları
     scan.js             NDJSON tarama akışı, dalga devamı/durdurma, kaynak durumu + otomatik/elle yeniden deneme
     render.js           Sonuç listesi, karşılaştırma, modallar, detay görünümü
+    modal.js            Erişilebilir ortak modal yönetimi (ilk odak, odak tuzağı, Escape, odak iadesi)
     results-page.js     Sonuç sayfası başlatma ve kriter çubuğu
     home.js             Ana sayfa / katlanabilir form başlatma
     phone-page.js       Telefon sayfası paylaşma ve canlı fiyat güncelleme
@@ -260,7 +271,7 @@ exports/                Dışa aktarılan arşivler (git dışı)
 
 Kısayol yolları: `/sonuclar` → `sonuclar.html`, `/katlanabilir` → `katlanabilir.html`, `/efsaneler` → `efsaneler.html`, `/markalar` → `markalar.html`, `/sozluk` ve `/ozellik-rehberi` → `sozluk.html`, `/modeller` ve `/anketler` → `modeller.html`, `/izleme` → `izleme.html`. Anket oyları çalışma zamanında `data/polls.json` dosyasına yazılır (`.gitignore` ile repodan uzak tutulur). Sayfa verileri `public/data/*.json` dosyalarından `fetch` ile yüklenir; geliştirme için derleme/bundle adımı yoktur. `.env` mevcut kabuk değişkenlerini ezmeden otomatik yüklenir.
 
-Ağ gerektirmeyen doğrulama testleri için: `npm test` (model eşleştirme, özellik çıkarımı, puanlama, yüzde ağırlık modeli, efsane/marka/terim verilerinin JSON'dan tarayıcı gibi yüklenmesi, telefon kaydı doğrulaması, `.env.example` değişken kapsamı, katlanabilir tespiti, 2020+ model kataloğu, anket oy mantığı, tüm sayfalarda menü-ikon bütünlüğü, sahte `fetch` ile AI katmanı — JSON doğrulama, model/429 yedeği, önbellek, salt-okuma araç döngüsü ve Türkçe hata yanıtları —, güvenlik başlıkları/CSP hash'leri, IP/TRUST_PROXY ve aynı-kaynak denetimi, hız sınırlayıcı, atomik JSON yazımı ve `test/fixtures/` altındaki deterministik ayrıştırma fikstürleri sınanır). Aynı kontroller `.github/workflows/ci.yml` içinde Node 20/22/24 için bağımlılıksız çalışır.
+Ağ gerektirmeyen doğrulama testleri için: `npm test` (model eşleştirme, özellik çıkarımı, puanlama, yüzde ağırlık modeli, efsane/marka/terim verilerinin JSON'dan tarayıcı gibi yüklenmesi, telefon kaydı doğrulaması, `.env.example` değişken kapsamı, katlanabilir tespiti, 2020+ model kataloğu, anket oy mantığı, tüm sayfalarda menü-ikon bütünlüğü, sahte `fetch` ile AI katmanı — JSON doğrulama, model/429 yedeği, önbellek, salt-okuma araç döngüsü ve Türkçe hata yanıtları —, güvenlik başlıkları/CSP hash'leri, IP/TRUST_PROXY ve aynı-kaynak denetimi, hız sınırlayıcı, atomik JSON yazımı, `test/fixtures/` altındaki deterministik ayrıştırma fikstürleri, PWA manifest/ikon bütünlüğü, service worker önbellek/API dışlama politikası, tema başlangıç mantığı, açık tema/odak/hareket azaltma CSS kuralları ve erişilebilir modal davranışı sınanır). Aynı kontroller `.github/workflows/ci.yml` içinde Node 20/22/24 için bağımlılıksız çalışır.
 
 ## Güvenlik, arşiv ve dışa aktarma hijyeni
 

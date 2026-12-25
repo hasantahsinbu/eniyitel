@@ -1,0 +1,158 @@
+/* ==========================================================================
+   En İyi Tel — service worker
+   - API istekleri ve GET dışı istekler hiçbir zaman önbelleğe alınmaz.
+   - Sayfa gezintileri: ağ öncelikli; çevrimdışıysa önbellek / offline.html.
+   - Aynı kaynaklı statik dosyalar: önbellek öncelikli + arka planda tazeleme.
+   ========================================================================== */
+'use strict';
+
+const VERSION = 'v6';
+const CORE_CACHE = `eniyitel-core-${VERSION}`;
+const RUNTIME_CACHE = `eniyitel-runtime-${VERSION}`;
+const OFFLINE_URL = '/offline.html';
+
+const CORE_ASSETS = [
+  '/',
+  '/index.html',
+  '/offline.html',
+  '/manifest.webmanifest',
+  '/favicon.svg',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
+  '/icons/icon-maskable-512.png',
+  '/icons/apple-touch-icon.png',
+  '/theme-init.js',
+  '/menu.js',
+  '/styles.css',
+  '/weights.js',
+  '/app.js',
+  '/modeller.js',
+  '/efsaneler.js',
+  '/markalar.js',
+  '/sozluk.js',
+  '/sonuclar.html',
+  '/katlanabilir.html',
+  '/modeller.html',
+  '/izleme.html',
+  '/efsaneler.html',
+  '/markalar.html',
+  '/sozluk.html',
+  '/js/modal.js',
+  '/js/util.js',
+  '/js/state.js',
+  '/js/api.js',
+  '/js/form-ui.js',
+  '/js/navigation.js',
+  '/js/scan.js',
+  '/js/home.js',
+  '/js/results-page.js',
+  '/js/render.js',
+  '/js/ai.js',
+  '/js/watchlist.js',
+  '/js/watchlist-global.js',
+  '/js/phone-page.js',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CORE_CACHE)
+      .then((cache) => cache.addAll(CORE_ASSETS.map((url) => new Request(url, { cache: 'reload' }))))
+      .then(() => self.skipWaiting()),
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(
+        keys
+          .filter((key) => (key.startsWith('eniyitel-core-') || key.startsWith('eniyitel-runtime-'))
+            && key !== CORE_CACHE && key !== RUNTIME_CACHE)
+          .map((key) => caches.delete(key)),
+      ))
+      .then(() => self.clients.claim()),
+  );
+});
+
+function isCacheableResponse(response) {
+  return Boolean(response && response.ok && (response.type === 'basic' || response.type === 'default'));
+}
+
+function offlineFallback() {
+  return caches.match(OFFLINE_URL).then((cached) => cached || new Response(
+    '<!doctype html><html lang="tr"><meta charset="utf-8"><title>Çevrimdışısın — En İyi Tel</title><p>İnternet bağlantısı yok. Bağlantı gelince tekrar dene.</p></html>',
+    { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
+  ));
+}
+
+async function handleNavigation(request, event) {
+  try {
+    const fresh = await fetch(request);
+    if (isCacheableResponse(fresh)) {
+      const copy = fresh.clone();
+      const write = caches.open(RUNTIME_CACHE)
+        .then((cache) => cache.put(request, copy))
+        .catch(() => {});
+      if (event && typeof event.waitUntil === 'function') event.waitUntil(write);
+      else await write;
+    }
+    return fresh;
+  } catch {
+    const cached = await caches.match(request, { ignoreSearch: true });
+    if (cached) return cached;
+    return offlineFallback();
+  }
+}
+
+async function handleStatic(request, event) {
+  const cached = await caches.match(request);
+  const network = fetch(request)
+    .then(async (response) => {
+      if (isCacheableResponse(response)) {
+        const cache = await caches.open(RUNTIME_CACHE);
+        await cache.put(request, response.clone());
+      }
+      return response;
+    })
+    .catch(() => null);
+
+  if (cached) {
+    // Önbellekten hemen dön; ağ yanıtı geldiyse bir sonraki açılış için tazele.
+    if (event && typeof event.waitUntil === 'function') event.waitUntil(network);
+    return cached;
+  }
+  const fresh = await network;
+  if (fresh) return fresh;
+  return new Response('Çevrimdışı içerik önbellekte yok.', {
+    status: 504,
+    statusText: 'Offline',
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+  });
+}
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+
+  let url;
+  try {
+    url = new URL(request.url);
+  } catch {
+    return;
+  }
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return;
+  if (url.pathname === '/sw.js') return;
+  if (request.headers.has('range')) return;
+
+  if (request.mode === 'navigate') {
+    event.respondWith(handleNavigation(request, event));
+    return;
+  }
+
+  event.respondWith(handleStatic(request, event));
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
+});

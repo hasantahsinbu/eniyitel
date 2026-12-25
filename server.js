@@ -38,6 +38,7 @@ const MIME = {
   '.webp': 'image/webp',
   '.ico': 'image/x-icon',
   '.txt': 'text/plain; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.woff2': 'font/woff2',
 };
 
@@ -195,11 +196,17 @@ async function serveStatic(req, res, pathname) {
     return;
   }
   const ext = path.extname(file).toLowerCase();
+  const isServiceWorker = rel === '/sw.js';
   const headers = {
     'Content-Type': MIME[ext] || 'application/octet-stream',
     'Content-Length': stat.size,
-    'Cache-Control': ext === '.html' || ext === '.js' || ext === '.css' ? 'no-cache' : 'public, max-age=3600',
+    'Cache-Control': isServiceWorker
+      ? 'no-cache, no-store, must-revalidate'
+      : ext === '.html' || ext === '.js' || ext === '.css' || ext === '.webmanifest'
+        ? 'no-cache'
+        : 'public, max-age=3600',
   };
+  if (isServiceWorker) headers['Service-Worker-Allowed'] = '/';
   res.writeHead(200, headers);
   if (req.method === 'HEAD') { res.end(); return; }
   fs.createReadStream(file).pipe(res);

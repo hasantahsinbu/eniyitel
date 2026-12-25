@@ -7,6 +7,9 @@ import {
 import { state } from './state.js';
 import { loadDetail } from './api.js';
 import { buildWatchButton } from './watchlist.js';
+import { openModal, closeModal } from './modal.js';
+
+export { openModal, closeModal };
 
 /* ------------------------------ sonuçlar ------------------------------ */
 function hlValue(it, label) {
@@ -425,22 +428,6 @@ export function openCompareModal() {
     </div>
     <div class="compare-scroll" style="padding:0">${compareTableHtml(list)}</div>`;
   openModal('compare-modal');
-}
-
-/* ------------------------------ modallar ------------------------------ */
-export function openModal(id) {
-  const m = $('#' + id);
-  if (!m) return;
-  m.classList.remove('hidden');
-  document.body.style.overflow = 'hidden';
-  const body = $('.modal-body', m);
-  if (body) body.scrollTop = 0;
-}
-
-export function closeModal(m) {
-  if (!m) return;
-  m.classList.add('hidden');
-  if (!$$('.modal:not(.hidden)').length) document.body.style.overflow = '';
 }
 
 function detailSkeleton() {

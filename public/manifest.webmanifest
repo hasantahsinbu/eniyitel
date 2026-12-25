@@ -1,0 +1,52 @@
+{
+  "id": "/",
+  "name": "En İyi Tel — Telefon Seçim Asistanı",
+  "short_name": "En İyi Tel",
+  "description": "Bütçene, markana ve ihtiyaçlarına göre telefonları GSMArena ve Akakçe canlı verisiyle karşılaştır, fiyat geçmişini izle.",
+  "lang": "tr",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#070a10",
+  "theme_color": "#070a10",
+  "categories": ["shopping", "utilities"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Telefon Ara",
+      "short_name": "Ara",
+      "description": "Bütçene ve ihtiyaçlarına uygun telefon ara",
+      "url": "/#bul",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "İzleme Listem",
+      "short_name": "İzleme",
+      "description": "İzlediğin telefonların fiyat geçmişi",
+      "url": "/izleme.html",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

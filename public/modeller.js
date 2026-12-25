@@ -455,17 +455,10 @@
   const trLabel = (l) => SPEC_LABELS[l] || l;
 
   function openModal(id) {
-    const m = $('#' + id);
-    if (!m) return;
-    m.classList.remove('hidden');
-    document.body.style.overflow = 'hidden';
-    const body = $('.modal-body', m);
-    if (body) body.scrollTop = 0;
+    if (window.EnIyiTelModal) window.EnIyiTelModal.openModal(id);
   }
   function closeModal(m) {
-    if (!m) return;
-    m.classList.add('hidden');
-    if (!$$('.modal:not(.hidden)').length) document.body.style.overflow = '';
+    if (window.EnIyiTelModal && m) window.EnIyiTelModal.closeModal(m);
   }
   function bindModalEvents() {
     document.addEventListener('click', (e) => {
@@ -476,9 +469,6 @@
         shareModelLink(shareEl.dataset.shareUrl || location.href,
           shareEl.dataset.shareTitle ? `${shareEl.dataset.shareTitle} — En İyi Tel` : document.title, shareEl);
       }
-    });
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') $$('.modal:not(.hidden)').forEach(closeModal);
     });
   }
 
