@@ -391,7 +391,7 @@ function onHit(evt) {
   const ticker = $('#scan-ticker');
   const row = document.createElement('div');
   row.className = 'tick-row';
-  row.innerHTML = `<span class="tick-thumb">${it.image ? `<img src="${esc(it.image)}" alt="" width="30" height="30" referrerpolicy="no-referrer" loading="lazy" onerror="this.remove()">` : icon('display')}</span>
+  row.innerHTML = `<span class="tick-thumb">${it.image ? `<img src="${esc(it.image)}" alt="" width="30" height="30" referrerpolicy="no-referrer" loading="lazy">` : icon('display')}</span>
     <span class="tick-name">${esc(it.name)}</span>
     <span class="src-badge ${evt.source === 'live' ? 'live' : 'cache'}">${evt.source === 'live' ? 'canlı' : 'önbellek'}</span>
     <span class="tick-price">${tl(it.price)}</span>`;

@@ -38,10 +38,14 @@ cp .env.example .env
 | `AI_EXPLAIN_CACHE_HOURS` | `24` | Telefon yorumu önbelleği (saat) |
 | `AI_RATE_LIMIT_PER_10MIN` | `30` | IP başına 10 dakikada AI isteği sınırı |
 | `AI_USAGE_DISABLED` | — | `1` yapınca kullanım sayacı dosyaya yazılmaz |
-| `AI_USAGE_FILE` | `data/ai-usage.json` | Günlük istek/token sayacı (`.gitignore` ile repodan uzak tutulur) |
+| `AI_USAGE_FILE` | `DATA_DIR/ai-usage.json` | Günlük istek/token sayacı yolu (boş bırakılırsa `DATA_DIR` altına yazılır; `.gitignore` ile repodan uzak tutulur) |
 | `PORT` | `3000` | HTTP portu (Render `PORT` değişkenini kendisi verir) |
 | `HOST` | `0.0.0.0` | Sunucunun dinleyeceği adres |
-| `SITE_URL` | istekteki Host | Kanonik site adresi (ör. `https://eniyitel.example`); telefon sayfalarının canonical, Open Graph, paylaşım ve sitemap bağlantılarında kullanılır. Boşsa istekteki `Host` / `X-Forwarded-*` başlıklarından türetilir |
+| `SITE_URL` | istekteki Host | Kanonik site adresi (ör. `https://eniyitel.example`); telefon sayfalarının canonical, Open Graph, paylaşım ve sitemap bağlantılarında kullanılır. Boşsa istekteki `Host` başlığından (yalnızca `TRUST_PROXY=1` ise `X-Forwarded-Host/Proto` başlıklarından) türetilir |
+| `TRUST_PROXY` | `0` | `1` yapınca ters vekil (Render/Nginx) arkasında `X-Forwarded-For/Proto/Host` başlıklarına güvenilir. Doğrudan dışa açık sunucularda `0` bırakılmalı; aksi hâlde istemci IP'si ve adres başlıkları taklit edilebilir |
+| `API_RATE_LIMIT_PER_MIN` | `120` | IP başına dakikada genel API isteği sınırı (bellek içi) |
+| `HEAVY_RATE_LIMIT_PER_10MIN` | `60` | IP başına 10 dakikada canlı arama, telefon detayı ve zorunlu model yenileme isteği sınırı |
+| `WRITE_RATE_LIMIT_PER_MIN` | `30` | IP başına dakikada oy ve tarama durdurma gibi yazma isteği sınırı |
 | `DATA_DIR` | `./data` | Liste/telefon önbelleği ve çalışma zamanı verilerinin kök klasörü |
 | `GSM_MIN_INTERVAL` | `700` | GSMArena istekleri arası en az aralık (ms) |
 | `GSM_RETRIES` | `2` | GSMArena istek deneme sayısı |
@@ -68,11 +72,12 @@ Katalog kayıtları (`data/` klasörü) depoya dâhil olarak gelir; ancak bunlar
 
 ### Render dağıtımı ve kalıcı veri
 
-- Render Web Service için başlangıç komutu `npm start`, sağlık kontrolü `/api/health` yoludur; `PORT` ve `HOST` ortam değişkenleriyle dinler. Gizli değerleri Render ortam değişkenlerine ekle; `.env` dosyasını repoya koyma.
-- Render'ın yerel dosya sistemi kalıcı değildir. `data/lists/` ve `data/phones/` önbelleği gerektiğinde yeniden doldurulabilir; ancak anket oyları (`data/polls.json`) ve AI kullanım sayacı (`data/ai-usage.json`) çalışma zamanı verisidir ve deploy/restart'ta kaybolur.
-- Kalıcılık için Render'da Persistent Disk bağlayıp `DATA_DIR=/var/data` (bağlama noktan) ver; istersen `AI_USAGE_FILE=/var/data/ai-usage.json` ayarla. Böylece önbellek, oylar ve kullanım sayacı aynı kalıcı diskte tutulur.
-- Disk yazımları atomiktir: önce aynı klasörde geçici dosyaya yazılır, sonra `rename` ile yerine konur; aynı dosyaya yazımlar sıraya sokulur. Telefon kayıtları diske yazılmadan önce `validatePhoneEntry` ile doğrulanır (boş/dizisiz/kimliksiz/isimsiz kayıt reddedilir).
-- Dosya tabanlı depolama tek instance içindir; birden çok Render instance'ı aynı diski paylaşmaz. Ölçek gerekirse `lib/store.js` ve `lib/polls.js` sınırından harici bir depolamaya (ör. yönetilen DB/Redis) geçilmelidir.
+- Render Web Service için başlangıç komutu `npm start`, sağlık kontrolü `/api/health` yoludur; `PORT` ve `HOST` ortam değişkenleriyle dinler. Gizli değerleri Render ortam değişkenlerine ekle; `.env` dosyasını repoya koyma. Render bir ters vekil arkasında çalıştırdığı için `TRUST_PROXY=1` ve kendi adresin için `SITE_URL=https://...` ayarla.
+- Render'ın yerel dosya sistemi kalıcı değildir. `data/lists/` ve `data/phones/` önbelleği gerektiğinde yeniden doldurulabilir; ancak anket oyları (`DATA_DIR/polls.json`) ve AI kullanım sayacı (`AI_USAGE_FILE` veya `DATA_DIR/ai-usage.json`) çalışma zamanı verisidir ve deploy/restart'ta kaybolur.
+- Kalıcılık için Render'da Persistent Disk bağlayıp `DATA_DIR=/var/data` (bağlama noktan) ver; `AI_USAGE_FILE` boş bırakıldığında kullanım sayacı da otomatik olarak `DATA_DIR` altında tutulur. Böylece önbellek, oylar ve kullanım sayacı aynı kalıcı diskte kalır.
+- Tüm JSON çalışma zamanı yazımları `lib/json-store.js` üzerinden gider: aynı dosyaya yazımlar sıraya alınır, önce aynı klasörde geçici dosyaya yazılıp `fsync` edilir, sonra `rename` ile hedefin yerine konur; hata hâlinde geçici dosya silinir ve hedef bozulmaz. Telefon kayıtları diske yazılmadan önce `validatePhoneEntry` ile doğrulanır (boş/dizisiz/kimliksiz/isimsiz kayıt reddedilir).
+- Sunucu `SIGTERM`/`SIGINT` aldığında yeni bağlantıları kapatır, bekleyen JSON yazımlarını ve AI kullanım kaydını boşaltıp öyle çıkar (en fazla 5 saniye bekleme). Süreç zorla sonlandırılsa bile atomik yazım sayesinde yarım dosya oluşmaz.
+- Dosya tabanlı depolama ve bellek içi hız sınırları tek instance içindir; birden çok Render instance'ı aynı diski veya hız sınırı sayaçlarını paylaşmaz. Ölçek gerekirse `lib/store.js` / `lib/polls.js` sınırından harici bir depolamaya (ör. yönetilen DB/Redis) geçilmelidir.
 - Sunucu açılışta ve her 10 dakikada bir GSMArena listelerini arka planda tazeler. Render'ın paylaşılan çıkış IP'si 429/403 alırsa nazik istemci bekleme/devre kesici ve `r.jina.ai` yedeği devreye girer; site önbellekteki (bayat olsa bile) kayıtlarla çalışmaya devam eder. Soğuk başlangıçta önbellek yoksa ilk arama daha uzun sürebilir.
 
 ### Katalog önbelleğini kendin doldurmak / tazelemek
@@ -199,6 +204,9 @@ lib/
   features.js           Ham özelliklerden sayısal metrikler ve özetler
   scoring.js            Profiller, öncelikler, puanlama, gerekçe/uyarı üretimi
   store.js              Disk önbelleği (atomik JSON yazımı), telefon kaydı doğrulama, listeler, fiyat ve detay
+  json-store.js         Sıralı, fsync'li atomik JSON yazımı; okuma, hata toleransı ve kapanışta boşaltma
+  rate-limit.js         Sınırlı bellekli, temizlenen sabit pencereli hız sınırlayıcı
+  security.js           Güvenlik başlıkları, CSP + JSON-LD hash, TRUST_PROXY, istemci IP, aynı-kaynak ve JSON türü denetimi
   pipeline.js           Arama akışı (NDJSON olayları, dalga oturumları) ve detay nesnesi
   phone-url.js          Telefon sayfaları için okunabilir slug/URL üretimi ve yol çözümleme
   price-history.js      Fiyat geçmişi normalizasyonu, birleştirme, özet ve SVG grafik üretimi
@@ -206,6 +214,8 @@ lib/
   singleflight.js       Aynı anahtara ait eşzamanlı istekleri tek promise'te birleştirme
 scripts/seed.js         Katalog ısıtma betiği
 test/smoke.mjs          Ağ gerektirmeyen doğrulama testleri (npm test)
+test/fixtures/          Deterministik çevrimdışı GSMArena / Akakçe / telefon kaydı fikstürleri
+.github/workflows/ci.yml Bağımlılıksız CI: node --check + ağsız duman testleri (Node 20/22/24)
 public/
   index.html            Ana sayfa: hero + arama formu + nasıl çalışır + efsane tanıtımı + kaynaklar
   sonuclar.html         Sonuç sayfası: kriter çubuğu + canlı tarama + sıralı sonuçlar, modallar
@@ -216,7 +226,7 @@ public/
   modeller.html         Tüm modeller (2020+) + anketler sayfası + model detay modalı
   izleme.html           İzleme listesi sayfası (localStorage + önbellek/canlı fiyat güncelleme, noindex)
   styles.css            Tüm stiller
-  menu.js               Tüm sayfalarda ortak menü (mobil açılır menü davranışı)
+  menu.js               Tüm sayfalarda ortak menü (mobil açılır menü davranışı) ve CSP uyumlu ortak görsel yedeği
   weights.js            Yüzde ağırlık modeli (toplam daima %100; tarayıcı + Node testleri)
   app.js                İnce ES modülü giriş noktası (build adımı gerekmez)
   js/
@@ -250,11 +260,14 @@ exports/                Dışa aktarılan arşivler (git dışı)
 
 Kısayol yolları: `/sonuclar` → `sonuclar.html`, `/katlanabilir` → `katlanabilir.html`, `/efsaneler` → `efsaneler.html`, `/markalar` → `markalar.html`, `/sozluk` ve `/ozellik-rehberi` → `sozluk.html`, `/modeller` ve `/anketler` → `modeller.html`, `/izleme` → `izleme.html`. Anket oyları çalışma zamanında `data/polls.json` dosyasına yazılır (`.gitignore` ile repodan uzak tutulur). Sayfa verileri `public/data/*.json` dosyalarından `fetch` ile yüklenir; geliştirme için derleme/bundle adımı yoktur. `.env` mevcut kabuk değişkenlerini ezmeden otomatik yüklenir.
 
-Ağ gerektirmeyen doğrulama testleri için: `npm test` (model eşleştirme, özellik çıkarımı, puanlama, yüzde ağırlık modeli, efsane/marka/terim verilerinin JSON'dan tarayıcı gibi yüklenmesi, telefon kaydı doğrulaması, `.env.example` değişken kapsamı, katlanabilir tespiti, 2020+ model kataloğu, anket oy mantığı, tüm sayfalarda menü-ikon bütünlüğü ve sahte `fetch` ile AI katmanı — JSON doğrulama, model/429 yedeği, önbellek, salt-okuma araç döngüsü ve Türkçe hata yanıtları — sınanır).
+Ağ gerektirmeyen doğrulama testleri için: `npm test` (model eşleştirme, özellik çıkarımı, puanlama, yüzde ağırlık modeli, efsane/marka/terim verilerinin JSON'dan tarayıcı gibi yüklenmesi, telefon kaydı doğrulaması, `.env.example` değişken kapsamı, katlanabilir tespiti, 2020+ model kataloğu, anket oy mantığı, tüm sayfalarda menü-ikon bütünlüğü, sahte `fetch` ile AI katmanı — JSON doğrulama, model/429 yedeği, önbellek, salt-okuma araç döngüsü ve Türkçe hata yanıtları —, güvenlik başlıkları/CSP hash'leri, IP/TRUST_PROXY ve aynı-kaynak denetimi, hız sınırlayıcı, atomik JSON yazımı ve `test/fixtures/` altındaki deterministik ayrıştırma fikstürleri sınanır). Aynı kontroller `.github/workflows/ci.yml` içinde Node 20/22/24 için bağımlılıksız çalışır.
 
 ## Güvenlik, arşiv ve dışa aktarma hijyeni
 
 - Gerçek sırlar yalnızca sunucudaki `.env` içinde tutulur; `.env` ve `.env.*` (`.env.example` hariç) `.gitignore` ile dışlanır. Depoya sızan bir anahtar olursa OpenRouter panelinden iptal edip yenisini üret; eski anahtarı geçmişten silmek tek başına yeterli değildir.
+- **Güvenlik başlıkları ve CSP:** Tüm yanıtlarda `Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy` ve `Cross-Origin-Resource-Policy` bulunur; HTTPS ardında `Strict-Transport-Security` eklenir. CSP `script-src 'self'` ile çalışır; satır içi script ve `onerror` gibi olay işleyicileri yoktur. Sunucunun telefon sayfalarına gömdüğü JSON-LD bloğu, yanıt başına hesaplanan `sha256` hash'i ile istisna edilir. Stiller dinamik yüzde çubukları ve Google Fonts için satır içi kullanılabilir; görseller `https:`/`data:` kaynaklarından yüklenebilir. Görsel yüklenemezse tüm sayfalardaki ortak `menu.js` yakalama dinleyicisi kartları yer tutucuya çevirir.
+- **İstek sıkılaştırma:** `POST /api/ai/*`, `POST /api/polls/:id/vote` ve `POST /api/recommend/stop` yalnızca `application/json` içerik türüyle ve aynı kaynaktan (`Origin`/`Sec-Fetch-Site` denetimi) kabul edilir; aksi hâlde Türkçe `415`/`403` JSON yanıtı döner. İstek gövdeleri uç noktaya göre 4–64 KB ile sınırlıdır. Geçersiz URL'ler ve bozuk yüzde kodlamalı statik yollar `400`, desteklenmeyen yöntemler `Allow: GET, HEAD` ile `405` döner. HTTP sunucusunda `requestTimeout`, `headersTimeout`, `keepAliveTimeout` ve başlık sayısı sınırı tanımlıdır.
+- **Hız sınırları:** IP başına bellek içi sabit pencereli sınırlar uygulanır: genel API `API_RATE_LIMIT_PER_MIN` (varsayılan 120/dk), ağır uçlar (`/api/recommend`, `/api/phone/:id`, `/api/models?refresh=1`) `HEAVY_RATE_LIMIT_PER_10MIN` (60/10 dk), yazma uçları `WRITE_RATE_LIMIT_PER_MIN` (30/dk) ve AI uçları `AI_RATE_LIMIT_PER_10MIN` (30/10 dk). Aşımda `429`, `Retry-After` ve `code: "rate_limited"` döner; AI uçlarında `fallback: true` korunur. Kovalar süresi dolunca temizlenir ve toplam sayı sınırlıdır; sayaçlar süreç yeniden başlayınca sıfırlanır ve tek instance içindir. `X-Forwarded-For` yalnızca `TRUST_PROXY=1` iken güvenilir; varsayılan `0` doğrudan bağlantı IP'sini kullanır.
 - Çalışma zamanı verileri (`data/polls.json`, `data/ai-usage.json`) ve geçici/arşiv dosyaları (`*.log`, `*.tmp`, `*.bak`, `*.zip`, `backup/`, `exports/`) repoya girmez. `node_modules/` de dışlanır.
 - Paylaşmadan önce kontrol: `git status --short --ignored` ve `git ls-files .env` (boş dönmeli).
 - Dışa aktarma: `npm run export` yalnızca commit edilmiş dosyaları `exports/eniyitel.tar.gz` olarak paketler (`git archive`); `.git/` ve takip edilmeyen `.env` arşive hiç girmez. Yerel çalışma kopyası için: `tar --exclude=.git --exclude=.env --exclude=.env.local --exclude=node_modules --exclude=exports --exclude=data/polls.json --exclude=data/ai-usage.json -czf exports/eniyitel-local.tar.gz .`

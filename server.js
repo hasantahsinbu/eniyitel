@@ -4,18 +4,24 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import { PORT, HOST, PUBLIC_DIR, BRANDS, POPULAR_BRAND_COUNT, SITE_URL } from './lib/config.js';
+import { PORT, HOST, PUBLIC_DIR, BRANDS, POPULAR_BRAND_COUNT, SITE_URL, MAX_LIVE_ENRICH } from './lib/config.js';
 import { PRIORITIES, PROFILES } from './lib/scoring.js';
 import { parseCriteria, recommend, getPhoneDetail, stopRecommendSession, getScanSessionStats } from './lib/pipeline.js';
 import { getAkakceSourceStatus } from './lib/akakce.js';
 import { getGsmSourceStatus } from './lib/gsmarena.js';
 import { listModels, startLiveRefresh, getLiveStatus } from './lib/models.js';
 import { getPollResults, castVote } from './lib/polls.js';
-import { getAiStatus, parseQueryWithAi, explainPhones, chatWithAi, streamChatWithAi, checkRateLimit, AiError } from './lib/ai.js';
+import { getAiStatus, parseQueryWithAi, explainPhones, chatWithAi, streamChatWithAi, checkRateLimit, flushAiUsage, AiError } from './lib/ai.js';
 import { loadEnv } from './lib/env.js';
 import { getPhonePageData, renderPhonePage, renderPhoneNotFound, renderRobotsTxt, renderSitemapXml } from './lib/phone-page.js';
 import { phonePath, parsePhonePath } from './lib/phone-url.js';
 import * as store from './lib/store.js';
+import {
+  applySecurityHeaders, buildCsp, extractInlineScriptHashes, getClientIp,
+  getSiteUrl as resolveSiteUrl, hasJsonContentType, isSameOriginRequest,
+} from './lib/security.js';
+import { createRateLimiter } from './lib/rate-limit.js';
+import { flushJsonWrites } from './lib/json-store.js';
 
 loadEnv();
 
@@ -45,17 +51,79 @@ const BUDGET_PRESETS = [
   { key: 'b6', label: '85.000 ₺ üzeri', min: 85000, max: null },
 ];
 
+const apiRateLimiter = createRateLimiter({ windowMs: 60_000, maxBuckets: 5000 });
+const heavyRateLimiter = createRateLimiter({ windowMs: 10 * 60_000, maxBuckets: 5000 });
+const writeRateLimiter = createRateLimiter({ windowMs: 60_000, maxBuckets: 5000 });
+const LIVE_HARD_CAP = Number.isFinite(MAX_LIVE_ENRICH) ? Math.max(200, Math.floor(MAX_LIVE_ENRICH)) : 200;
+
+function envPositiveInt(name, fallback) {
+  const n = Number(process.env[name]);
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : fallback;
+}
+
+function getRateLimitSettings() {
+  return {
+    apiPerMin: envPositiveInt('API_RATE_LIMIT_PER_MIN', 120),
+    heavyPer10Min: envPositiveInt('HEAVY_RATE_LIMIT_PER_10MIN', 60),
+    writePerMin: envPositiveInt('WRITE_RATE_LIMIT_PER_MIN', 30),
+  };
+}
+
+function parseBoundedNumber(value, min, max) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  return Math.max(min, Math.min(max, Math.floor(n)));
+}
+
 /** Kanonik/paylaşım adresi: SITE_URL tanımlıysa o, değilse isteğin Host başlığı. */
 function getSiteUrl(req) {
-  if (/^https?:\/\//i.test(SITE_URL)) return SITE_URL;
-  const protoRaw = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
-  const proto = protoRaw === 'https' ? 'https' : (protoRaw === 'http' ? 'http' : (req.socket?.encrypted ? 'https' : 'http'));
-  const hostRaw = String(req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`).split(',')[0].trim();
-  const host = hostRaw.replace(/[^a-zA-Z0-9.\-:\[\]]/g, '') || `localhost:${PORT}`;
-  return `${proto}://${host}`;
+  return resolveSiteUrl(req, { siteUrl: SITE_URL, port: PORT });
+}
+
+function sendRateLimited(res, rate, message, { fallback = false } = {}) {
+  res.setHeader('Retry-After', String(rate.retryAfterSec));
+  res.setHeader('X-RateLimit-Limit', String(rate.limit));
+  res.setHeader('X-RateLimit-Remaining', '0');
+  json(res, 429, {
+    error: message,
+    code: 'rate_limited',
+    retryAfterSec: rate.retryAfterSec,
+    ...(fallback ? { fallback: true } : {}),
+  });
+}
+
+function enforceRateLimit(req, res, limiter, prefix, opts, message, extra = {}) {
+  const rate = limiter.check(prefix + getClientIp(req), opts);
+  if (!rate.ok) {
+    sendRateLimited(res, rate, message, extra);
+    return false;
+  }
+  res.setHeader('X-RateLimit-Limit', String(rate.limit));
+  res.setHeader('X-RateLimit-Remaining', String(rate.remaining));
+  return true;
+}
+
+function rejectUnsafePost(req, res) {
+  if (!isSameOriginRequest(req)) {
+    json(res, 403, {
+      error: 'Bu istek farklı bir kaynaktan gönderilemez.',
+      code: 'forbidden_origin',
+    });
+    return true;
+  }
+  if (!hasJsonContentType(req)) {
+    json(res, 415, {
+      error: 'Bu uç nokta application/json gövdesi bekler.',
+      code: 'unsupported_media_type',
+    });
+    return true;
+  }
+  return false;
 }
 
 function sendHtml(req, res, status, html, extraHeaders = {}) {
+  const hashes = extractInlineScriptHashes(html);
+  if (hashes.length) res.setHeader('Content-Security-Policy', buildCsp({ scriptHashes: hashes }));
   const buf = Buffer.from(html, 'utf8');
   res.writeHead(status, {
     'Content-Type': 'text/html; charset=utf-8',
@@ -90,7 +158,17 @@ function json(res, status, data) {
 }
 
 async function serveStatic(req, res, pathname) {
-  let rel = decodeURIComponent(pathname);
+  let rel;
+  try {
+    rel = decodeURIComponent(pathname);
+  } catch {
+    sendText(req, res, 400, 'text/plain; charset=utf-8', '400 — Geçersiz adres');
+    return;
+  }
+  if (rel.includes('\0')) {
+    sendText(req, res, 400, 'text/plain; charset=utf-8', '400 — Geçersiz adres');
+    return;
+  }
   if (rel === '/' || rel === '') rel = '/index.html';
   else if (rel === '/sonuclar' || rel === '/sonuclar/') rel = '/sonuclar.html'; // kısa yol
   else if (rel === '/efsaneler' || rel === '/efsaneler/') rel = '/efsaneler.html'; // kısa yol
@@ -104,8 +182,7 @@ async function serveStatic(req, res, pathname) {
   else if (rel === '/index' || rel === '/index/') rel = '/index.html';
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR + path.sep) && file !== PUBLIC_DIR) {
-    res.writeHead(403);
-    res.end('Forbidden');
+    sendText(req, res, 403, 'text/plain; charset=utf-8', '403 — Yasak');
     return;
   }
   let stat;
@@ -114,9 +191,7 @@ async function serveStatic(req, res, pathname) {
     if (stat.isDirectory()) throw Object.assign(new Error('dir'), { code: 'ENOENT' });
   } catch {
     // SPA benzeri yönlendirme yok; bilinmeyen yollar 404
-    const body = '404 — Sayfa bulunamadı';
-    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end(body);
+    sendText(req, res, 404, 'text/plain; charset=utf-8', '404 — Sayfa bulunamadı');
     return;
   }
   const ext = path.extname(file).toLowerCase();
@@ -159,9 +234,15 @@ async function handleRecommend(req, res, url) {
 
   try {
     const options = { shouldCancel: () => closed };
-    if (params.live != null && params.live !== '') options.maxLive = Number(params.live);
+    if (params.live != null && params.live !== '') {
+      const live = parseBoundedNumber(params.live, 0, LIVE_HARD_CAP);
+      if (live != null) options.maxLive = live;
+    }
     if (params.sessionId) options.sessionId = params.sessionId;
-    if (params.batch != null && params.batch !== '') options.batch = Number(params.batch);
+    if (params.batch != null && params.batch !== '') {
+      const batch = parseBoundedNumber(params.batch, 1, 100);
+      if (batch != null) options.batch = batch;
+    }
     await recommend(criteria, emit, options);
   } catch (err) {
     console.error('[recommend] hata:', err);
@@ -198,24 +279,42 @@ function readJsonBody(req, limit = 16 * 1024) {
 }
 
 async function handleRequest(req, res) {
-  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  let url;
+  try {
+    url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  } catch {
+    json(res, 400, { error: 'Geçersiz istek adresi', code: 'bad_request' });
+    return;
+  }
   const { pathname } = url;
+  const settings = getRateLimitSettings();
+
+  if (pathname.startsWith('/api/')) {
+    if (!enforceRateLimit(req, res, apiRateLimiter, 'api:', { max: settings.apiPerMin },
+      'Çok fazla istek gönderildi. Biraz bekleyip tekrar dene.')) return;
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      const heavy = pathname === '/api/recommend' ||
+        pathname.startsWith('/api/phone/') ||
+        (pathname === '/api/models' && url.searchParams.get('refresh') === '1');
+      if (heavy && !enforceRateLimit(req, res, heavyRateLimiter, 'heavy:', { max: settings.heavyPer10Min },
+        'Çok fazla canlı arama veya güncelleme isteği gönderildi. Biraz bekleyip tekrar dene.')) return;
+    }
+  }
 
   // Yapay zekâ uçları: tarayıcıdan gelen istekler sunucudaki OpenRouter istemcisine gider
   const aiMatch = /^\/api\/ai\/(parse|explain|chat\/stream|chat)$/.exec(pathname);
   if (req.method === 'POST' && aiMatch) {
-    const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || 'anon';
+    if (rejectUnsafePost(req, res)) return;
+    const ip = getClientIp(req);
     const rate = checkRateLimit('ai:' + ip);
     if (!rate.ok) {
-      res.setHeader('Retry-After', String(rate.retryAfterSec));
-      json(res, 429, {
-        error: 'Çok fazla yapay zekâ isteği gönderildi. Biraz bekleyip tekrar dene; normal arama her zaman kullanılabilir.',
-        code: 'rate_limited',
-        retryAfterSec: rate.retryAfterSec,
-        fallback: true,
-      });
+      sendRateLimited(res, rate,
+        'Çok fazla yapay zekâ isteği gönderildi. Biraz bekleyip tekrar dene; normal arama her zaman kullanılabilir.',
+        { fallback: true });
       return;
     }
+    res.setHeader('X-RateLimit-Limit', String(rate.limit));
+    res.setHeader('X-RateLimit-Remaining', String(rate.remaining));
     const action = aiMatch[1];
     let body;
     try {
@@ -311,6 +410,9 @@ async function handleRequest(req, res) {
   // Anket oyu gönderme (POST) dışında yalnızca GET/HEAD desteklenir
   const voteMatch = /^\/api\/polls\/([a-z0-9-]+)\/vote$/.exec(pathname);
   if (req.method === 'POST' && voteMatch) {
+    if (rejectUnsafePost(req, res)) return;
+    if (!enforceRateLimit(req, res, writeRateLimiter, 'write:', { max: settings.writePerMin },
+      'Çok fazla oy/yazma isteği gönderildi. Biraz bekleyip tekrar dene.')) return;
     try {
       const body = await readJsonBody(req);
       const optionId = String(body.optionId || '');
@@ -332,6 +434,9 @@ async function handleRequest(req, res) {
 
   // Çalışan dalga taramasını güvenle durdur (sonuçlar kısmi olarak döner)
   if (req.method === 'POST' && pathname === '/api/recommend/stop') {
+    if (rejectUnsafePost(req, res)) return;
+    if (!enforceRateLimit(req, res, writeRateLimiter, 'write:', { max: settings.writePerMin },
+      'Çok fazla oy/yazma isteği gönderildi. Biraz bekleyip tekrar dene.')) return;
     let body;
     try {
       body = await readJsonBody(req, 4 * 1024);
@@ -347,6 +452,7 @@ async function handleRequest(req, res) {
   }
 
   if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.setHeader('Allow', 'GET, HEAD');
     json(res, 405, { error: 'Yalnızca GET destekleniyor' });
     return;
   }
@@ -544,12 +650,40 @@ async function handleRequest(req, res) {
 }
 
 const server = http.createServer((req, res) => {
+  applySecurityHeaders(req, res);
   handleRequest(req, res).catch((err) => {
     console.error('[server] hata:', err);
     if (!res.headersSent) json(res, 500, { error: 'Sunucu hatası' });
     else if (!res.writableEnded) res.end();
   });
 });
+
+// Yavaş/yapışkan bağlantılara karşı sunucu zaman aşımları (akış yanıtlarını etkilemez).
+server.requestTimeout = 30_000;
+server.headersTimeout = 15_000;
+server.keepAliveTimeout = 5_000;
+server.maxHeadersCount = 100;
+
+let shuttingDown = false;
+async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`\n  ${signal} alındı, bekleyen yazımlar kaydedilip kapatılıyor...`);
+  const force = setTimeout(() => process.exit(1), 5_000);
+  if (typeof force.unref === 'function') force.unref();
+  try {
+    await new Promise((resolve) => {
+      server.close(resolve);
+      if (typeof server.closeIdleConnections === 'function') server.closeIdleConnections();
+    });
+    await Promise.allSettled([flushJsonWrites(), flushAiUsage()]);
+  } finally {
+    clearTimeout(force);
+    process.exit(0);
+  }
+}
+process.on('SIGTERM', () => { shutdown('SIGTERM'); });
+process.on('SIGINT', () => { shutdown('SIGINT'); });
 
 server.listen(PORT, HOST, () => {
   console.log('');

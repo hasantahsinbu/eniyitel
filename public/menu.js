@@ -5,6 +5,18 @@
 (() => {
   'use strict';
 
+  // Görseller yüklenemezse (CSP satır içi onerror'a izin vermez): kart yer tutucusuna geç.
+  const IMG_PLACEHOLDER_PARENTS = new Set(['model-media', 'thumb', 'winner-media', 'runner-media', 'dm-media', 'cmp-thumb']);
+  document.addEventListener('error', (event) => {
+    const img = event.target;
+    if (!img || img.tagName !== 'IMG') return;
+    const parent = img.parentElement;
+    if (parent && [...parent.classList].some((c) => IMG_PLACEHOLDER_PARENTS.has(c))) {
+      parent.classList.add('img-fallback');
+    }
+    img.remove();
+  }, true);
+
   function initMenu() {
     const yearEl = document.getElementById('footer-year');
     if (yearEl) yearEl.textContent = String(new Date().getFullYear());

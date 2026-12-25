@@ -335,7 +335,7 @@
     const buyUrl = m.priceUrl || `https://www.akakce.com/arama/?q=${encodeURIComponent(m.name)}`;
     const pageHref = m.path || `/telefon/${encodeURIComponent(m.id)}`;
     const img = m.image
-      ? `<img src="${esc(m.image)}" alt="${esc(m.name)}" width="160" height="190" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.onerror=null;this.parentElement.classList.add('img-fallback');this.remove();">`
+      ? `<img src="${esc(m.image)}" alt="${esc(m.name)}" width="160" height="190" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
       : `<div class="placeholder">${icon('display')}</div>`;
     const priceHtml = m.price
       ? `<b>${tl(m.price)}</b><small>Akakçe en düşük${m.offerCount ? ` · ${fmtNum(m.offerCount)} teklif` : ''}</small>`

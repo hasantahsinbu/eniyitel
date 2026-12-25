@@ -48,7 +48,7 @@ export const fmtShortDate = (ts) => {
 
 export const imgHtml = (src, alt, { eager = false } = {}) => {
   if (!src) return '';
-  return `<img src="${esc(src)}" alt="${esc(alt || '')}" width="160" height="190" ${eager ? '' : 'loading="lazy"'} decoding="async" referrerpolicy="no-referrer" onerror="this.onerror=null;this.parentElement.classList.add('img-fallback');this.remove();">`;
+  return `<img src="${esc(src)}" alt="${esc(alt || '')}" width="160" height="190" ${eager ? '' : 'loading="lazy"'} decoding="async" referrerpolicy="no-referrer">`;
 };
 
 export function toast(msg, ms = 3200) {

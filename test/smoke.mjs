@@ -4,13 +4,15 @@
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import vm from 'node:vm';
 import { matchOffers, parseVariant, priceQueries, getAkakceSourceStatus } from '../lib/akakce.js';
 import { parseAkakceSearch } from '../lib/akakce.js';
 import { chipsetScore, analyzeBattery, analyzeSoftware, analyzeCamera } from '../lib/features.js';
 import { scorePool, resolveWeights, PROFILES } from '../lib/scoring.js';
 import { isFoldableName, foldableType } from '../lib/foldables.js';
-import { parseListingMarkdown, parseProductMarkdown, classifyListingKind, getGsmSourceStatus } from '../lib/gsmarena.js';
+import { parseListingMarkdown, parseListingPage, parseListingPageCount, parseProductMarkdown, classifyListingKind, getGsmSourceStatus } from '../lib/gsmarena.js';
 import { singleFlight } from '../lib/singleflight.js';
 import { parseCriteria, interleaveTasksByBrand, stopRecommendSession, getScanSessionStats } from '../lib/pipeline.js';
 import { listModels } from '../lib/models.js';
@@ -18,6 +20,12 @@ import { POLLS, POLL_CATEGORIES, applyVote, buildPollPayload } from '../lib/poll
 import { BRANDS } from '../lib/config.js';
 import { validatePhoneEntry } from '../lib/store.js';
 import { slugifyPhoneName, phonePath, parsePhonePath } from '../lib/phone-url.js';
+import {
+  applySecurityHeaders, buildCsp, extractInlineScriptHashes, inlineScriptHash,
+  getClientIp, getSiteUrl, hasJsonContentType, isSameOriginRequest,
+} from '../lib/security.js';
+import { createRateLimiter } from '../lib/rate-limit.js';
+import { writeJsonAtomic, readJsonFile, flushJsonWrites, pendingJsonWrites } from '../lib/json-store.js';
 import { normalizePriceHistory, appendPricePoint, summarizePriceHistory, renderPriceHistorySvg, PRICE_HISTORY_MAX, PRICE_HISTORY_SAME_PRICE_MS } from '../lib/price-history.js';
 import * as Watch from '../public/js/watchlist.js';
 import { buildPhoneSeo, renderPhonePage, renderPhoneNotFound, renderRobotsTxt, renderSitemapXml } from '../lib/phone-page.js';
@@ -150,7 +158,8 @@ test('.env.example kodda kullanılan tüm ortam değişkenlerini listeler', () =
     'AI_PARSE_CACHE_MINUTES', 'AI_EXPLAIN_CACHE_HOURS', 'AI_RATE_LIMIT_PER_10MIN',
     'AI_USAGE_DISABLED', 'AI_USAGE_FILE', 'PORT', 'HOST', 'DATA_DIR',
     'GSM_MIN_INTERVAL', 'GSM_RETRIES', 'AKAKCE_MIN_INTERVAL', 'READER_MIN_INTERVAL', 'MAX_LIVE_ENRICH',
-    'LIVE_BATCH_SIZE', 'SITE_URL',
+    'LIVE_BATCH_SIZE', 'SITE_URL', 'TRUST_PROXY',
+    'API_RATE_LIMIT_PER_MIN', 'HEAVY_RATE_LIMIT_PER_10MIN', 'WRITE_RATE_LIMIT_PER_MIN',
   ];
   for (const key of expected) assert.ok(keys.has(key), `.env.example eksik: ${key}`);
 });
@@ -1708,6 +1717,272 @@ test('izleme sayfası, ortak düğme bağlantısı ve API rotası eksiksizdir', 
   assert.ok(serverSrc.includes("rel = '/izleme.html'"));
   const watchSrc = fs.readFileSync(new URL('../public/js/watchlist-global.js', import.meta.url), 'utf8');
   assert.ok(watchSrc.includes('initWatchlistGlobal'));
+});
+
+console.log('\nGüvenlik başlıkları, CSP ve istek sıkılaştırma');
+test('güvenlik başlıkları katı CSP, çerçeve/referrer/permissions politikaları üretir', () => {
+  const prevSite = process.env.SITE_URL;
+  const prevTrust = process.env.TRUST_PROXY;
+  process.env.SITE_URL = 'http://localhost:3000';
+  process.env.TRUST_PROXY = '0';
+  const parseCsp = (csp) => Object.fromEntries(csp.split(';').map((d) => d.trim()).filter(Boolean).map((d) => {
+    const [k, ...rest] = d.split(/\s+/);
+    return [k, rest.join(' ')];
+  }));
+  try {
+    const headers = {};
+    applySecurityHeaders({ headers: { host: 'localhost:3000' }, socket: {} }, { setHeader: (k, v) => { headers[k.toLowerCase()] = v; } });
+    assert.equal(headers['x-content-type-options'], 'nosniff');
+    assert.equal(headers['x-frame-options'], 'DENY');
+    assert.equal(headers['referrer-policy'], 'strict-origin-when-cross-origin');
+    assert.ok(headers['permissions-policy'].includes('camera=()'));
+    assert.equal(headers['cross-origin-opener-policy'], 'same-origin');
+    assert.equal(headers['cross-origin-resource-policy'], 'same-origin');
+    assert.equal(headers['strict-transport-security'], undefined, 'HTTP isteğine HSTS eklenmemeli');
+    const directives = parseCsp(headers['content-security-policy']);
+    assert.equal(directives['default-src'], "'self'");
+    assert.equal(directives['script-src'], "'self'");
+    assert.equal(directives['script-src'].includes('unsafe-inline'), false);
+    assert.equal(directives['style-src'], "'self' 'unsafe-inline' https://fonts.googleapis.com");
+    assert.equal(directives['font-src'], "'self' https://fonts.gstatic.com data:");
+    assert.equal(directives['img-src'], "'self' data: https:");
+    assert.equal(directives['connect-src'], "'self'");
+    assert.equal(directives['object-src'], "'none'");
+    assert.equal(directives['frame-ancestors'], "'none'");
+    assert.equal(directives['base-uri'], "'self'");
+    assert.equal(directives['form-action'], "'self'");
+
+    process.env.SITE_URL = 'https://eniyitel.example';
+    const html = renderPhonePage(phoneFixture(), { siteUrl: 'https://eniyitel.example' });
+    const hashes = extractInlineScriptHashes(html);
+    assert.equal(hashes.length, 1, 'telefon sayfasındaki JSON-LD tek satır içi betik olmalı');
+    const headers2 = {};
+    applySecurityHeaders(
+      { headers: { host: 'eniyitel.example' }, socket: {} },
+      { setHeader: (k, v) => { headers2[k.toLowerCase()] = v; } },
+      { scriptHashes: hashes },
+    );
+    assert.equal(headers2['strict-transport-security'], 'max-age=31536000; includeSubDomains');
+    const scriptSrc2 = parseCsp(headers2['content-security-policy'])['script-src'];
+    const jsonLdText = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)[1];
+    assert.ok(scriptSrc2.includes(`'sha256-${inlineScriptHash(jsonLdText)}'`));
+    assert.equal(scriptSrc2.includes('unsafe-inline'), false);
+  } finally {
+    if (prevSite === undefined) delete process.env.SITE_URL;
+    else process.env.SITE_URL = prevSite;
+    if (prevTrust === undefined) delete process.env.TRUST_PROXY;
+    else process.env.TRUST_PROXY = prevTrust;
+  }
+});
+test('CSP hash çıkarımı yalnızca satır içi JSON-LD betiğini kapsar', () => {
+  const content = '{"@type":"Product","name":"A & B"}';
+  const html = `<script src="/app.js"></script><script type="application/ld+json">${content}</script><script>alert(1)</script>`;
+  const hashes = extractInlineScriptHashes(html);
+  assert.deepEqual(hashes, [inlineScriptHash(content)]);
+  const scriptSrc = buildCsp({ scriptHashes: hashes }).split(';').find((d) => d.trim().startsWith('script-src'));
+  assert.ok(scriptSrc.includes(`'sha256-${inlineScriptHash(content)}'`));
+  assert.equal(scriptSrc.includes('unsafe-inline'), false);
+  assert.deepEqual(extractInlineScriptHashes('<script src="/only-external.js"></script>'), []);
+});
+test('istemci IP ve kanonik adres yalnızca TRUST_PROXY açıkken yönlendirme başlıklarına güvenir', () => {
+  const req = {
+    headers: {
+      'x-forwarded-for': '203.0.113.9, 10.0.0.1',
+      'x-forwarded-proto': 'https',
+      'x-forwarded-host': 'proxy.example',
+      host: 'internal.example',
+    },
+    socket: { remoteAddress: '::ffff:192.168.1.5' },
+  };
+  assert.equal(getClientIp(req, { trustProxy: false }), '192.168.1.5');
+  assert.equal(getClientIp(req, { trustProxy: true }), '203.0.113.9');
+  assert.equal(
+    getClientIp({ headers: { 'x-forwarded-for': 'bozuk' }, socket: { remoteAddress: '10.0.0.2' } }, { trustProxy: true }),
+    '10.0.0.2',
+  );
+  assert.equal(getSiteUrl(req, { trustProxy: false, siteUrl: '', port: 3000 }), 'http://internal.example');
+  assert.equal(getSiteUrl(req, { trustProxy: true, siteUrl: '', port: 3000 }), 'https://proxy.example');
+  assert.equal(getSiteUrl(req, { trustProxy: true, siteUrl: 'https://eniyitel.example/', port: 3000 }), 'https://eniyitel.example');
+});
+test('POST istekleri JSON içerik türü ve aynı kaynak denetiminden geçer', () => {
+  assert.equal(hasJsonContentType({ headers: { 'content-type': 'application/json; charset=utf-8' } }), true);
+  assert.equal(hasJsonContentType({ headers: { 'content-type': 'application/ld+json' } }), true);
+  assert.equal(hasJsonContentType({ headers: { 'content-type': 'text/plain' } }), false);
+  assert.equal(hasJsonContentType({ headers: {} }), false);
+  const opts = { trustProxy: false, siteUrl: '' };
+  assert.equal(isSameOriginRequest({ headers: { host: 'localhost:3000', origin: 'http://localhost:3000', 'sec-fetch-site': 'same-origin' } }, opts), true);
+  assert.equal(isSameOriginRequest({ headers: { host: 'localhost:3000', origin: 'https://evil.example' } }, opts), false);
+  assert.equal(isSameOriginRequest({ headers: { host: 'localhost:3000', origin: 'null' } }, opts), false);
+  assert.equal(isSameOriginRequest({ headers: { host: 'localhost:3000', origin: 'http://localhost:3000', 'sec-fetch-site': 'cross-site' } }, opts), false);
+  assert.equal(isSameOriginRequest({ headers: { host: 'localhost:3000' } }, opts), true);
+  assert.equal(isSameOriginRequest({ headers: { host: 'localhost:3000', origin: 'https://eniyitel.example' } }, { trustProxy: false, siteUrl: 'https://eniyitel.example' }), true);
+  const proxied = { headers: { host: 'internal:3000', origin: 'https://proxy.example', 'x-forwarded-host': 'proxy.example' } };
+  assert.equal(isSameOriginRequest(proxied, { trustProxy: true, siteUrl: '' }), true);
+  assert.equal(isSameOriginRequest(proxied, { trustProxy: false, siteUrl: '' }), false);
+});
+test('bellek içi hız sınırlayıcı pencere, sıfırlama ve kova sınırını uygular', () => {
+  const limiter = createRateLimiter({ windowMs: 1000, max: 2, maxBuckets: 2 });
+  const a1 = limiter.check('a', { now: 100 });
+  const a2 = limiter.check('a', { now: 200 });
+  const a3 = limiter.check('a', { now: 300 });
+  assert.equal(a1.ok, true);
+  assert.equal(a1.remaining, 1);
+  assert.equal(a2.ok, true);
+  assert.equal(a2.remaining, 0);
+  assert.equal(a3.ok, false);
+  assert.equal(a3.limit, 2);
+  assert.equal(a3.retryAfterSec, 1);
+  assert.equal(limiter.check('a', { now: 1100 }).ok, true, 'pencere dolunca sıfırlanmalı');
+  limiter.check('b', { now: 1200 });
+  limiter.check('c', { now: 1300 });
+  assert.equal(limiter.size(), 2, 'kova sayısı sınırı aşmamalı');
+  limiter.sweep(5000);
+  assert.equal(limiter.size(), 0);
+  limiter.check('x', { now: 0 });
+  limiter.reset();
+  assert.equal(limiter.size(), 0);
+});
+
+console.log('\nKalıcılık (atomik JSON yazımı)');
+await testAsync('atomik JSON yazımı eşzamanlı yazımları sıralar, geçici dosya bırakmaz ve bozuk dosyada geri döner', async () => {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'eniyitel-json-'));
+  try {
+    const file = path.join(dir, 'nested', 'state.json');
+    assert.deepEqual(await readJsonFile(file, { yok: true }), { yok: true });
+    const writes = [];
+    for (let i = 0; i < 20; i++) {
+      writes.push(writeJsonAtomic(file, { i, items: Array.from({ length: 25 }, (_, k) => ({ k, i })) }));
+    }
+    await Promise.all(writes);
+    await flushJsonWrites();
+    assert.equal(pendingJsonWrites(), 0);
+    const data = await readJsonFile(file);
+    assert.equal(data.i, 19);
+    assert.equal(data.items.length, 25);
+    assert.equal(data.items[24].i, 19);
+    assert.deepEqual(fs.readdirSync(dir), ['nested'], 'kök klasörde geçici dosya kalmamalı');
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'nested')), ['state.json']);
+
+    await fs.promises.writeFile(file, '{bozuk');
+    const fallback = { ok: false };
+    assert.deepEqual(await readJsonFile(file, fallback, { quiet: true }), fallback);
+    await assert.rejects(() => writeJsonAtomic(file, undefined), /serileştirilemedi/);
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'nested')), ['state.json'], 'başarısız yazım geçici dosya bırakmamalı');
+  } finally {
+    await fs.promises.rm(dir, { recursive: true, force: true });
+  }
+});
+
+console.log('\nÇevrimdışı deterministik fikstürler');
+const fixturePath = (name) => new URL('./fixtures/' + name, import.meta.url);
+test('GSMArena HTML marka listesi fikstürü kartları ve sayfalama sayısını ayrıştırır', () => {
+  const html = fs.readFileSync(fixturePath('gsmarena-listing.html'), 'utf8');
+  const cards = parseListingPage(html, 'samsung');
+  assert.equal(cards.length, 3);
+  assert.equal(cards[0].id, '14500');
+  assert.equal(cards[0].name, 'Samsung Galaxy S26 Ultra');
+  assert.equal(cards[0].kind, 'phone');
+  assert.equal(cards[0].announced, 'Feb 2026');
+  assert.equal(cards[0].announcedYear, 2026);
+  assert.equal(cards[0].brief.displayIn, 6.9);
+  assert.equal(cards[0].brief.chipset, 'Snapdragon 8 Elite Gen 5');
+  assert.equal(cards[0].brief.batteryMah, 5000);
+  assert.equal(cards[0].brief.storage, '256 GB');
+  assert.equal(cards[0].brief.ram, '12 GB');
+  assert.equal(cards[0].image, 'https://fdn2.gsmarena.com/vv/bigpic/samsung-galaxy-s26-ultra.jpg');
+  assert.equal(cards[1].id, '14673');
+  assert.equal(cards[1].name, 'Samsung Galaxy Z Fold8');
+  assert.equal(cards[2].id, '14700');
+  assert.equal(cards[2].kind, 'tablet');
+  assert.equal(parseListingPageCount(html), 3);
+});
+test('GSMArena okuyucu ve ürün markdown fikstürleri ayrıştırılır', () => {
+  const listing = parseListingMarkdown(fs.readFileSync(fixturePath('gsmarena-listing.md'), 'utf8'), 'samsung', 'Samsung');
+  assert.equal(listing.length, 3);
+  assert.equal(listing[0].id, '14673');
+  assert.equal(listing[0].name, 'Samsung Galaxy Z Fold8');
+  assert.equal(listing[0].kind, 'phone');
+  assert.equal(listing[0].url, 'https://www.gsmarena.com/samsung_galaxy_z_fold_wide_5g-14673.php');
+  assert.equal(listing[1].id, '14500');
+  assert.equal(listing[1].name, 'Samsung Galaxy S26 Ultra');
+  assert.equal(listing[2].kind, 'tablet');
+
+  const specs = parseProductMarkdown(fs.readFileSync(fixturePath('gsmarena-product.md'), 'utf8'));
+  assert.equal(specs.name, 'Samsung Galaxy S26 Ultra');
+  assert.equal(specs.kind, 'phone');
+  assert.equal(specs.announced, '2026, February 10');
+  assert.equal(specs.weight, '218 g');
+  assert.equal(specs.displayType, 'LTPO OLED, 120Hz, HDR10+');
+  assert.equal(specs.os, 'Android 17, up to 7 major Android upgrades');
+  assert.equal(specs.chipset, 'Qualcomm SM8850-AC Snapdragon 8 Elite Gen 5 (3 nm)');
+  assert.equal(specs.batteryType, 'Li-Ion 5000 mAh');
+  assert.equal(specs.charging, '65W wired, 50% in 20 min');
+  assert.equal(specs.tests.battery, 'Active use score 18:30h');
+  assert.equal(JSON.stringify(specs).includes('Bu satır'), false, 'başlık sonrası yorum tablosu alınmamalı');
+});
+test('Akakçe arama HTML fikstürü teklifleri, kategoriyi ve en ucuz eşleşmeyi üretir', () => {
+  const offers = parseAkakceSearch(fs.readFileSync(fixturePath('akakce-search.html'), 'utf8'));
+  assert.equal(offers.length, 3);
+  assert.deepEqual(offers[0], {
+    name: 'Samsung Galaxy A57 128 GB 8 GB',
+    price: 21999,
+    offerCount: 42,
+    url: 'https://www.akakce.com/cep-telefonu/samsung-galaxy-a57-128-gb-8-gb-p-1001.html',
+    image: 'https://cdn.akakce.com/samsung-galaxy-a57.jpg',
+    category: 'phone',
+  });
+  assert.equal(offers[1].price, 25999);
+  assert.equal(offers[1].url, 'https://www.akakce.com/cep-telefonu/samsung-galaxy-a57-256-gb-p-1002.html');
+  assert.equal(offers[2].category, 'other');
+  const matched = matchOffers('Samsung Galaxy A57', offers);
+  assert.equal(matched.bestPrice, 21999);
+  assert.equal(matched.offerCount, 42);
+  assert.equal(matched.cheapest.name, 'Samsung Galaxy A57 128 GB 8 GB');
+});
+test('telefon kaydı JSON fikstürü doğrulanır ve gizli bilgi taşımaz', () => {
+  const entry = JSON.parse(fs.readFileSync(fixturePath('phone-entry.json'), 'utf8'));
+  assert.deepEqual(validatePhoneEntry(entry), { id: '14934', name: 'Apple iPhone 18 Pro' });
+  assert.equal(entry.price.bestPrice, 119999);
+  assert.equal(entry.price.variants.length, 1);
+  assert.equal(entry.specs.chipset, 'Apple A20 Pro (2 nm)');
+  assert.equal(/sk-or-|api[_-]?key/i.test(JSON.stringify(entry)), false);
+});
+
+console.log('\nCSP uyumu ve sunucu sertleştirme denetimi');
+test('sayfalar ve betikler CSP uyumlu: satır içi script/olay işleyicisi yok, görsel yedeği ortak betikte', () => {
+  const walk = (dirUrl) => fs.readdirSync(dirUrl, { withFileTypes: true }).flatMap((entry) => {
+    const child = new URL(entry.name + (entry.isDirectory() ? '/' : ''), dirUrl);
+    return entry.isDirectory() ? walk(child) : [child];
+  });
+  const files = walk(new URL('../public/', import.meta.url)).filter((u) => /\.(?:html|js|mjs)$/.test(u.pathname));
+  assert.ok(files.length > 10);
+  const inlineHandlerRe = /\son(?:error|load|click|submit|change|input|focus|blur|keydown|keyup|mouseover|mouseout)\s*=/i;
+  for (const url of files) {
+    const src = fs.readFileSync(url, 'utf8');
+    assert.equal(inlineHandlerRe.test(src), false, `satır içi olay işleyicisi: ${url.pathname}`);
+    assert.equal(/\bjavascript:/i.test(src), false, `javascript: adresi: ${url.pathname}`);
+    if (url.pathname.endsWith('.html')) {
+      for (const m of src.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+        assert.ok(/\bsrc\s*=/.test(m[1]), `dış betik olmayan script: ${url.pathname}`);
+      }
+      assert.ok(src.includes('src="/menu.js"'), `menu.js yok: ${url.pathname}`);
+    }
+  }
+  const menu = fs.readFileSync(new URL('../public/menu.js', import.meta.url), 'utf8');
+  assert.ok(menu.includes("document.addEventListener('error'"));
+  assert.ok(menu.includes('img-fallback'));
+  const html = renderPhonePage(phoneFixture(), { siteUrl: 'https://eniyitel.example' });
+  assert.equal(inlineHandlerRe.test(html), false, 'telefon sayfasında satır içi olay işleyicisi olmamalı');
+  assert.ok(html.includes('<script src="/menu.js" defer></script>'));
+  assert.ok(html.includes('<script type="application/ld+json">'));
+  const serverSrc = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  for (const token of [
+    'applySecurityHeaders(req, res)', 'extractInlineScriptHashes(html)', 'requestTimeout =', 'headersTimeout =',
+    'flushJsonWrites()', 'flushAiUsage()', 'rejectUnsafePost(req, res)', 'getClientIp(req)',
+    'API_RATE_LIMIT_PER_MIN', 'HEAVY_RATE_LIMIT_PER_10MIN', 'WRITE_RATE_LIMIT_PER_MIN',
+  ]) {
+    assert.ok(serverSrc.includes(token), `server.js eksik: ${token}`);
+  }
 });
 
 console.log(`\n${passed} test geçti${process.exitCode ? ' — bazı testler başarısız!' : '.'}\n`);

@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [20.x, 22.x, 24.x]
+    steps:
+      - name: Depoyu al
+        uses: actions/checkout@v4
+      - name: Node.js kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - name: Sözdizimi denetimi
+        run: |
+          node --check server.js
+          node --check test/smoke.mjs
+          for f in lib/*.js scripts/*.js; do node --check "$f"; done
+      - name: Ağsız duman testleri
+        run: node test/smoke.mjs
+        env:
+          AI_USAGE_DISABLED: "1"

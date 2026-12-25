@@ -1,0 +1,54 @@
+{
+  "id": "14934",
+  "name": "Apple iPhone 18 Pro",
+  "maker": "apple",
+  "makerName": "Apple",
+  "image": "https://fdn2.gsmarena.com/vv/bigpic/apple-iphone-18-pro.jpg",
+  "url": "https://www.gsmarena.com/apple_iphone_18_pro-14934.php",
+  "announced": "Sep 2026",
+  "announcedTs": 1789084800000,
+  "brief": {
+    "displayIn": 6.3,
+    "chipset": "Apple A20 Pro",
+    "batteryMah": 4000,
+    "storage": "256 GB",
+    "ram": "8 GB"
+  },
+  "specs": {
+    "name": "Apple iPhone 18 Pro",
+    "announced": "2026, September 10",
+    "displayType": "LTPO Super Retina XDR OLED, 120Hz, HDR10+",
+    "displaySize": "6.3 inches, 96.0 cm2",
+    "os": "iOS 27",
+    "chipset": "Apple A20 Pro (2 nm)",
+    "batteryType": "Li-Ion 4000 mAh",
+    "charging": "40W wired, 25W wireless"
+  },
+  "price": {
+    "bestPrice": 119999,
+    "offerCount": 12,
+    "cheapest": {
+      "name": "Apple iPhone 18 Pro 256 GB",
+      "price": 119999,
+      "offerCount": 12,
+      "url": "https://www.akakce.com/cep-telefonu/apple-iphone-18-pro-256-gb-p-14934.html"
+    },
+    "variants": [
+      {
+        "name": "Apple iPhone 18 Pro 256 GB",
+        "price": 119999,
+        "offerCount": 12,
+        "url": "https://www.akakce.com/cep-telefonu/apple-iphone-18-pro-256-gb-p-14934.html",
+        "storageGB": 256,
+        "ramGB": 8
+      }
+    ],
+    "storageGB": 256,
+    "ramGB": 8,
+    "fetchedAt": 1798156800000
+  },
+  "sources": {
+    "gsmarena": "https://www.gsmarena.com/apple_iphone_18_pro-14934.php",
+    "akakce": "https://www.akakce.com/cep-telefonu/apple-iphone-18-pro-256-gb-p-14934.html"
+  }
+}

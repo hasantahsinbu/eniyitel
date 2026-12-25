@@ -37,7 +37,7 @@ function watchCard(item) {
   const image = safeHttp(item.image);
   const history = histories.get(String(item.id)) || null;
   const media = image
-    ? `<img src="${esc(image)}" alt="${esc(item.name)}" width="96" height="112" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">`
+    ? `<img src="${esc(image)}" alt="${esc(item.name)}" width="96" height="112" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
     : icon('display');
   const offers = item.offerCount ? `${fmtNum(item.offerCount)} teklif` : 'Akakçe';
   return `<article class="watch-card" data-id="${esc(item.id)}">

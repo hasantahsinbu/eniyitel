@@ -321,7 +321,7 @@ export function updateCompareBar() {
     picks
       .map(
         (it) =>
-          `<span class="picked-item">${it.image ? `<img src="${esc(it.image)}" alt="" width="24" height="24" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<span>${esc(it.name)}</span><button type="button" data-action="uncompare" data-id="${esc(it.id)}" aria-label="${esc(it.name)} seçimini kaldır">${icon('x')}</button></span>`
+          `<span class="picked-item">${it.image ? `<img src="${esc(it.image)}" alt="" width="24" height="24" referrerpolicy="no-referrer">` : ''}<span>${esc(it.name)}</span><button type="button" data-action="uncompare" data-id="${esc(it.id)}" aria-label="${esc(it.name)} seçimini kaldır">${icon('x')}</button></span>`
       )
       .join('');
   const openBtn = $('#compare-open');
