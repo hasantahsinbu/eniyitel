@@ -163,11 +163,11 @@ async function serveStatic(req, res, pathname) {
   try {
     rel = decodeURIComponent(pathname);
   } catch {
-    sendText(req, res, 400, 'text/plain; charset=utf-8', '400 — Geçersiz adres');
+    sendText(req, res, 400, 'text/plain; charset=utf-8', '400 · Geçersiz adres');
     return;
   }
   if (rel.includes('\0')) {
-    sendText(req, res, 400, 'text/plain; charset=utf-8', '400 — Geçersiz adres');
+    sendText(req, res, 400, 'text/plain; charset=utf-8', '400 · Geçersiz adres');
     return;
   }
   if (rel === '/' || rel === '') rel = '/index.html';
@@ -179,11 +179,12 @@ async function serveStatic(req, res, pathname) {
   else if (rel === '/ozellik-rehberi' || rel === '/ozellik-rehberi/') rel = '/sozluk.html'; // kısa yol
   else if (rel === '/modeller' || rel === '/modeller/') rel = '/modeller.html'; // kısa yol
   else if (rel === '/izleme' || rel === '/izleme/') rel = '/izleme.html'; // kısa yol
+  else if (rel === '/asistan' || rel === '/asistan/') rel = '/asistan.html'; // kısa yol
   else if (rel === '/anketler' || rel === '/anketler/') rel = '/modeller.html'; // kısa yol
   else if (rel === '/index' || rel === '/index/') rel = '/index.html';
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR + path.sep) && file !== PUBLIC_DIR) {
-    sendText(req, res, 403, 'text/plain; charset=utf-8', '403 — Yasak');
+    sendText(req, res, 403, 'text/plain; charset=utf-8', '403 · Yasak');
     return;
   }
   let stat;
@@ -192,7 +193,7 @@ async function serveStatic(req, res, pathname) {
     if (stat.isDirectory()) throw Object.assign(new Error('dir'), { code: 'ENOENT' });
   } catch {
     // SPA benzeri yönlendirme yok; bilinmeyen yollar 404
-    sendText(req, res, 404, 'text/plain; charset=utf-8', '404 — Sayfa bulunamadı');
+    sendText(req, res, 404, 'text/plain; charset=utf-8', '404 · Sayfa bulunamadı');
     return;
   }
   const ext = path.extname(file).toLowerCase();
@@ -694,7 +695,7 @@ process.on('SIGINT', () => { shutdown('SIGINT'); });
 
 server.listen(PORT, HOST, () => {
   console.log('');
-  console.log('  En İyi Tel — telefon öneri sitesi');
+  console.log('  En İyi Tel · telefon öneri sitesi');
   console.log(`  Yerel:  http://localhost:${PORT}`);
   for (const [name, addrs] of Object.entries(os.networkInterfaces())) {
     for (const a of addrs || []) {

@@ -3,7 +3,7 @@
     {
       "key": "all",
       "name": "Tümü",
-      "icon": "spark"
+      "icon": "star"
     },
     {
       "key": "pil",
@@ -88,7 +88,7 @@
       "verdict": "efsane",
       "question": "Pili her seferinde %0'a kadar bitirmek gerekir mi?",
       "short": "Hayır. Lityum iyon pillerde derin deşarj (0'a inmek) pile zarar verir; %20–%80 arasında tutmak daha sağlıklıdır.",
-      "detail": "Eski nikel bazlı pillerde \"hafıza etkisi\" nedeniyle tam boşaltma önerilirdi. Günümüzdeki Li-ion ve Li-Po pillerde ise hücre gerilimi çok düştüğünde kimyasal yapı zorlanır. Telefonun kendini kapatmasına kadar kullanmak uzun vadede kapasiteyi düşürebilir. Arada bir %100'e şarj etmek sorun değildir; mesele bunu alışkanlık hâline getirmemektir.",
+      "detail": "Eski nikel bazlı pillerde \"hafıza etkisi\" nedeniyle tam boşaltma önerilirdi. Li-ion ve Li-Po pillerde ise hücre gerilimi çok düştüğünde kimyasal yapı zorlanır. Telefonun kendini kapatmasına kadar kullanmak uzun vadede kapasiteyi düşürebilir. Arada bir %100'e şarj etmek sorun değildir; mesele bunu alışkanlık hâline getirmemektir.",
       "tip": "Günlük kullanımda %20'nin altına düşmemeye çalış; uzun süre kullanmayacağın cihazı yarı şarjlı sakla.",
       "basis": "Batarya üreticilerinin önerilen şarj aralıkları",
       "tags": [
@@ -188,7 +188,7 @@
       "category": "pil",
       "verdict": "efsane",
       "question": "Powerbank kullanmak pil sağlığını bozar mı?",
-      "short": "Hayır. Kaliteli ve uygun çıkış gücüne sahip bir powerbank, telefonu normal adaptörden şarj etmekten farklı bir zarar vermez.",
+      "short": "Hayır. Kaliteli ve uygun çıkış gücündeki bir powerbank, telefonu normal adaptörden şarj etmekten farklı bir zarar vermez.",
       "detail": "Powerbank da sonuçta bir lityum iyon batarya ve dönüştürücü devredir. Telefonun istediği akımı veren, sertifikalı bir model güvenlidir. Ucuz ve düşük kaliteli ürünlerde gerilim dalgalanması, aşırı ısınma veya kapasite yalanı olabilir. Ayrıca powerbank'i sıcak ortamda, yastık altında veya yanmış kabloyla kullanmamak gerekir.",
       "tip": "Kapasitesi ve çıkışı dürüstçe belirtilen, USB PD destekli kaliteli bir powerbank seç.",
       "basis": "Taşınabilir şarj cihazı güvenlik standartları",
@@ -324,7 +324,7 @@
       "verdict": "efsane",
       "question": "Optik zoom ile dijital zoom aynı şey mi?",
       "short": "Hayır. Optik zoom lensin fiziksel büyütmesidir ve kalite kaybı yaşatmaz; dijital zoom görüntüyü kırparak büyütür.",
-      "detail": "Telefoto lens, optik yakınlaştırmayı gerçek görüntüyle yapar. Dijital zoom ise ana kameranın sensöründeki pikselleri kırpıp büyütür; zoom arttıkça detay azalır. Günümüzde birçok telefon 2x–5x aralığında lens + sensör kırpma + yapay zekâ birleştirir; bu hibrit çözümler iyi sonuç verebilir ama fiziksel telefotonun sınırını değiştirmez.",
+      "detail": "Telefoto lens, optik yakınlaştırmayı gerçek görüntüyle yapar. Dijital zoom ise ana kameranın sensöründeki pikselleri kırpıp büyütür; zoom arttıkça detay azalır. Birçok telefon 2x–5x aralığında lens + sensör kırpma + yapay zekâ birleştirir; bu hibrit çözümler iyi sonuç verebilir ama fiziksel telefotonun sınırını değiştirmez.",
       "tip": "Sık zoom yapacaksan gerçek telefoto lensi olan modele bak; \"100x\" yazısına değil.",
       "basis": "Optik büyütme ile dijital kırpma farkı",
       "tags": [
@@ -563,7 +563,7 @@
       "question": "Huawei'de Google yoksa telefon kullanılamaz mı?",
       "short": "Kısmen. Telefon çalışır; ancak Google Play, Gmail, YouTube ve bazı bankacılık uygulamaları resmi olarak yoktur, alternatif çözümler gerekir.",
       "detail": "Yeni Huawei modellerinde Google Mobil Hizmetleri (GMS) bulunmaz; uygulamalar AppGallery veya APK yoluyla yüklenebilir. Bazı uygulamalar Google servislerine bağımlı olduğu için çalışmayabilir veya güncelleme alamayabilir. Günlük kullanımda tarayıcı, mesajlaşma ve birçok yerel uygulama çalışsa da Google ekosistemiyle derin entegrasyon bekleyenler için uygun değildir.",
-      "tip": "Huawei almayı düşünüyorsan kullandığın kritik uygulamaların AppGallery'de olup olmadığını önceden kontrol et.",
+      "tip": "Huawei almayı düşünüyorsan kullandığın önemli uygulamaların AppGallery'de olup olmadığını önceden kontrol et.",
       "basis": "Huawei AppGallery ve GMS kısıtları",
       "tags": [
         "huawei",
@@ -579,7 +579,7 @@
       "verdict": "tartisma",
       "question": "Samsung Exynos her zaman Snapdragon'dan kötü müdür?",
       "short": "Tartışmalı. Yıl, model ve soğutma tasarımına göre değişir; bazı nesillerde fark belirginken bazılarında neredeyse yoktur.",
-      "detail": "Geçmişte bazı Exynos nesilleri ısınma ve pil verimliliğinde Snapdragon'un gerisinde kaldı. Ancak son yıllarda Exynos 2400/2500 gibi çipler performans ve verimlilikte ciddi ilerleme kaydetti. Ayrıca aynı çipset farklı soğutma sistemleriyle farklı davranabilir. Bu yüzden \"Exynos = kötü\" genellemesi yerine o modelin inceleme testlerine ve bölgesel sürüme bakmak gerekir.",
+      "detail": "Geçmişte bazı Exynos nesilleri ısınma ve pil verimliliğinde Snapdragon'un gerisinde kaldı. Ancak Exynos 2400/2500 gibi çipler performans ve verimlilikte ciddi ilerleme kaydetti. Ayrıca aynı çipset farklı soğutma sistemleriyle farklı davranabilir. Bu yüzden \"Exynos = kötü\" genellemesi yerine o modelin inceleme testlerine ve bölgesel sürüme bakmak gerekir.",
       "tip": "Aynı modelin Exynos ve Snapdragon sürümü varsa sürdürülebilir performans ve pil testlerini karşılaştır.",
       "basis": "Bölgesel çipset farkları ve termal tasarım",
       "tags": [
@@ -596,7 +596,7 @@
       "verdict": "efsane",
       "question": "En pahalı telefon her zaman en iyisi midir?",
       "short": "Hayır. Pahalı modeller daha iyi kamera/ekran sunabilir; ama bütçene ve ihtiyacına göre en iyi denge çok daha ucuz bir modelde olabilir.",
-      "detail": "Amiral gemileri en güçlü donanımı ve en yeni özellikleri sunar, ancak fiyat/performans oranları düşer. Orta segment telefonlar bugün günlük kullanım, uzun pil ömrü ve hatta iyi kameralar sunabiliyor. İhtiyacın oyun değilse pahalı bir modelin ekstra gücünü hiç kullanmayabilirsin. Doğru soru \"en iyi telefon hangisi?\" değil, \"benim için en iyi telefon hangisi?\" olmalı.",
+      "detail": "Amiral gemileri en güçlü donanımı ve en yeni özellikleri sunar, ancak fiyat/performans oranları düşer. Orta segment telefonlar bugün günlük kullanım, uzun pil ömrü ve hatta iyi kameralar sunabiliyor. İhtiyacın oyun değilse pahalı bir modelin ekstra gücünü hiç kullanmayabilirsin. Doğru soru \"benim için en iyi telefon hangisi?\" olmalı; \"en iyi telefon hangisi?\" sorusunun tek bir cevabı yok.",
       "tip": "Önceliklerini seçip bütçene göre puanlama yaptır; en pahalı değil en yüksek uyum puanına bak.",
       "basis": "Fiyat/performans dengesi",
       "tags": [
@@ -647,7 +647,7 @@
       "question": "Fiyat/performans telefonu amiral gemisiyle aynı deneyimi verir mi?",
       "short": "Tartışmalı. Günlük akıcılık ve pil ömründe çok yaklaşır; kamera, video, suya dayanıklılık ve uzun güncelleme gibi alanlarda hâlâ farklar vardır.",
       "detail": "Orta segment modeller artık yüksek Hz ekran, büyük batarya ve hızlı şarj sunuyor. Ancak amiral gemileri genellikle daha iyi kamera sensörleri, gelişmiş video, kablosuz şarj, IP68 ve 5–7 yıl güncelleme gibi ayrıcalıkları korur. \"Aynı\" demek zor; ama günlük kullanımda fark etmeyeceğin özellikler için 2–3 kat ödeme yapmak da gereksiz olabilir.",
-      "tip": "Kamera/video ve uzun güncelleme kritik değilse üst-orta segment çoğu ihtiyacı karşılar.",
+      "tip": "Kamera/video ve uzun güncelleme önceliğin değilse üst-orta segment çoğu ihtiyacı karşılar.",
       "basis": "Segment farkları ve özellik ödünleri",
       "tags": [
         "fiyat performans",
@@ -965,7 +965,7 @@
       "question": "Android güncellemesi almayan telefon çöp olur mu?",
       "short": "Kısmen. Güncelleme almayan cihaz güvenlik riski ve uygulama uyumluluğu sorunları yaşayabilir; ama hemen kullanılmaz hâle gelmez.",
       "detail": "Güvenlik yamaları aylardır gelmiyorsa cihaz yeni açıklara karşı savunmasız kalır ve bankacılık gibi hassas uygulamalar zamanla destek vermeyi bırakabilir. Buna karşılık temel kullanım, arama, mesajlaşma ve birçok yerel uygulama bir süre daha çalışır. Güncelleme önceliği olan bir kullanıcı için uzun destek taahhüdü önemli bir kriter, ama \"güncelleme yok = çöp\" demek abartıdır.",
-      "tip": "En az güvenlik yaması alıp almadığını kontrol et; kritik işlemler için eski sürümde bankacılık uygulaması kullanma.",
+      "tip": "En az güvenlik yaması alıp almadığını kontrol et; hassas işlemler için eski sürümde bankacılık uygulaması kullanma.",
       "basis": "Güvenlik yaması yaşam döngüsü ve uygulama uyumluluğu",
       "tags": [
         "güncelleme",
@@ -1031,7 +1031,7 @@
       "question": "eSIM fiziksel SIM'den daha kötüdür mü?",
       "short": "Tartışmalı. eSIM seyahat ve çift hat kullanımını kolaylaştırır; bazı operatörlerde destek, cihaz değiştirme ve aktivasyon süreçleri hâlâ sorunlu olabilir.",
       "detail": "eSIM cihaza gömülü olduğu için SIM yuvasına yer açır ve profil indirmeyi kolaylaştırır. Yurt dışında yerel eSIM paketleri pratik olabilir. Ancak operatörün eSIM desteği, QR kod/aktivasyon süreci, cihaz değiştirirken transfer ve fiziksel SIM'e dönüş gibi işlemler her ülkede pürüzsüz değildir. Bazı ucuz modellerde eSIM hiç yoktur.",
-      "tip": "Sık seyahat ediyorsan eSIM avantajlı; kritik hatta operatörünün eSIM desteğini ve aktivasyon sürecini önceden sor.",
+      "tip": "Sık seyahat ediyorsan eSIM avantajlı; kullandığın hatta operatörünün eSIM desteğini ve aktivasyon sürecini önceden sor.",
       "basis": "GSMA eSIM spesifikasyonu ve operatör uygulamaları",
       "tags": [
         "esim",

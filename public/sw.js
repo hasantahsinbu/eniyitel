@@ -6,7 +6,7 @@
    ========================================================================== */
 'use strict';
 
-const VERSION = 'v6';
+const VERSION = 'v10';
 const CORE_CACHE = `eniyitel-core-${VERSION}`;
 const RUNTIME_CACHE = `eniyitel-runtime-${VERSION}`;
 const OFFLINE_URL = '/offline.html';
@@ -30,6 +30,7 @@ const CORE_ASSETS = [
   '/efsaneler.js',
   '/markalar.js',
   '/sozluk.js',
+  '/asistan.html',
   '/sonuclar.html',
   '/katlanabilir.html',
   '/modeller.html',
@@ -51,6 +52,7 @@ const CORE_ASSETS = [
   '/js/watchlist.js',
   '/js/watchlist-global.js',
   '/js/phone-page.js',
+  '/js/asistan-page.js',
 ];
 
 self.addEventListener('install', (event) => {
@@ -80,7 +82,7 @@ function isCacheableResponse(response) {
 
 function offlineFallback() {
   return caches.match(OFFLINE_URL).then((cached) => cached || new Response(
-    '<!doctype html><html lang="tr"><meta charset="utf-8"><title>Çevrimdışısın — En İyi Tel</title><p>İnternet bağlantısı yok. Bağlantı gelince tekrar dene.</p></html>',
+    '<!doctype html><html lang="tr"><meta charset="utf-8"><title>Çevrimdışısın · En İyi Tel</title><p>İnternet bağlantısı yok. Bağlantı gelince tekrar dene.</p></html>',
     { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
   ));
 }
@@ -105,7 +107,6 @@ async function handleNavigation(request, event) {
 }
 
 async function handleStatic(request, event) {
-  const cached = await caches.match(request);
   const network = fetch(request)
     .then(async (response) => {
       if (isCacheableResponse(response)) {
@@ -115,14 +116,25 @@ async function handleStatic(request, event) {
       return response;
     })
     .catch(() => null);
+  const pathname = new URL(request.url).pathname;
+  const networkFirst = /\.(?:css|js|webmanifest)$/.test(pathname);
 
-  if (cached) {
-    // Önbellekten hemen dön; ağ yanıtı geldiyse bir sonraki açılış için tazele.
-    if (event && typeof event.waitUntil === 'function') event.waitUntil(network);
-    return cached;
+  if (networkFirst) {
+    const fresh = await network;
+    if (fresh) return fresh;
+    const cached = await caches.match(request, { ignoreSearch: true });
+    if (cached) return cached;
+  } else {
+    const cached = await caches.match(request, { ignoreSearch: true });
+    if (cached) {
+      // Önbellekten hemen dön; ağ yanıtı geldiyse bir sonraki açılış için tazele.
+      if (event && typeof event.waitUntil === 'function') event.waitUntil(network);
+      return cached;
+    }
+    const fresh = await network;
+    if (fresh) return fresh;
   }
-  const fresh = await network;
-  if (fresh) return fresh;
+
   return new Response('Çevrimdışı içerik önbellekte yok.', {
     status: 504,
     statusText: 'Offline',

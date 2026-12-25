@@ -61,8 +61,8 @@
       "country": "Çin",
       "founded": "2010",
       "status": "active",
-      "short": "Fiyat/performans devrimiyle büyüdü; Redmi ve Poco alt markaları, geniş IoT ekosistemi ve 2024'te elektrikli araç hamlesi var.",
-      "story": "Lei Jun ve ekibi 2010'da Xiaomi'yi kurdu; ilk telefon Mi 1 (2011) çevrim içi satış ve agresif fiyatla büyük ilgi gördü. MIUI (şimdi HyperOS) yazılımı, Redmi ve Poco alt markalarıyla bütçeden amiral gemisine uzanan bir yelpaze oluşturdu. Akıllı ev cihazlarından elektrikli bisiklete, hatta 2024'te tanıtılan SU7 elektrikli otomobile kadar genişleyen bir ekosisteme sahip.",
+      "short": "Fiyat/performans odaklı modellerle büyüdü; Redmi ve Poco alt markaları, geniş IoT ekosistemi ve 2024'te elektrikli araç hamlesi var.",
+      "story": "Lei Jun ve ekibi 2010'da Xiaomi'yi kurdu; ilk telefon Mi 1 (2011) çevrim içi satış ve düşük fiyatla büyük ilgi gördü. MIUI (şimdi HyperOS) yazılımı, Redmi ve Poco alt markalarıyla bütçeden amiral gemisine uzanan bir yelpaze oluşturdu. Akıllı ev cihazlarından elektrikli bisiklete, hatta 2024'te tanıtılan SU7 elektrikli otomobile kadar geniş bir ekosistemi var.",
       "models": [
         "Mi 1",
         "Redmi Note",
@@ -195,8 +195,8 @@
       "country": "ABD",
       "founded": "1928",
       "status": "active",
-      "short": "Ticari cep telefonunu icat etti; RAZR efsanesi ve bugünkü katlanabilir Razr/Edge modelleriyle yeniden sahnede.",
-      "story": "Motorola 1928'de araba radyosu üreterek başladı; 1983'te ilk ticari elde taşınan cep telefonu DynaTAC 8000X'i sundu. StarTAC ve 2004'teki RAZR V3 tasarımıyla ikonikleşti. 2011'de Google'a satıldı, 2014'te Lenovo'ya geçti. Moto G ile bütçe segmentini, Edge serisiyle üst segmenti hedefledi; katlanabilir Razr modelleriyle efsanevi ismini geri getirdi.",
+      "short": "İlk ticari cep telefonunu çıkardı; RAZR serisi ve bugünkü katlanabilir Razr/Edge modelleriyle yeniden sahnede.",
+      "story": "Motorola 1928'de araba radyosu üreterek başladı; 1983'te ilk ticari elde taşınan cep telefonu DynaTAC 8000X'i sundu. StarTAC ve 2004'teki RAZR V3 tasarımıyla tanındı. 2011'de Google'a satıldı, 2014'te Lenovo'ya geçti. Moto G ile bütçe segmentini, Edge serisiyle üst segmenti hedefledi; katlanabilir Razr modelleriyle Razr adını geri getirdi.",
       "models": [
         "DynaTAC 8000X",
         "StarTAC",
@@ -204,7 +204,7 @@
         "Moto G",
         "Razr 60"
       ],
-      "legacy": "Cep telefonunu icat eden şirket; tasarım ve katlanabilir flip telefonların simgesi."
+      "legacy": "İlk ticari cep telefonunu çıkaran şirket; tasarım ve katlanabilir flip telefonlarıyla tanınıyor."
     },
     {
       "id": "nokia",
@@ -212,7 +212,7 @@
       "country": "Finlandiya",
       "founded": "1865",
       "status": "limited",
-      "short": "Kâğıt fabrikasından dünyanın telefon liderliğine uzanan efsane; akıllı telefon çağını kaçırdı, bugün lisanslı marka olarak yaşıyor.",
+      "short": "Kâğıt fabrikasından telefon pazarı liderliğine uzanan şirket; akıllı telefon çağını kaçırdı, bugün lisanslı marka olarak yaşıyor.",
       "story": "Nokia 1865'te Finlandiya'da kâğıt fabrikası olarak kuruldu; kauçuk, kablo ve elektronik üretimiyle büyüdü. 1980'lerde telefonlara yöneldi; 1990'larda GSM telefonlarıyla dünyaya açıldı. 2110, 3310, N95 ve Symbian işletim sistemiyle 2000'lerin başında pazar lideriydi. iPhone ve Android dalgasına geç kalınca Microsoft'a satıldı (2014), Lumia serisi tutmadı. 2016'dan sonra HMD Global lisansıyla Android Nokia'lar ve bütçe telefonları üretildi.",
       "models": [
         "Nokia 2110",
@@ -221,7 +221,7 @@
         "Lumia 920",
         "Nokia 3310 (2017)"
       ],
-      "legacy": "Sektörün en ikonik markası; dayanıklılık ve güvenilirlik denince akla ilk gelen isim."
+      "legacy": "Uzun yıllar telefon pazarının lideriydi; dayanıklı modelleriyle tanındı."
     },
     {
       "id": "sony",
@@ -296,7 +296,7 @@
       "country": "Kanada",
       "founded": "1984",
       "status": "withdrawn",
-      "short": "Fiziksel klavyeli telefonların ve mobil e-postanın kralıydı; dokunmatik ekran devrimine yenildi, yazılıma yöneldi.",
+      "short": "Fiziksel klavyeli telefonların ve mobil e-postanın önde gelen markasıydı; dokunmatik ekrana geçişte geride kaldı, yazılıma yöneldi.",
       "story": "Şirket 1984'te Research In Motion (RIM) adıyla kuruldu; önce kablosuz veri sistemleri ve çağrı cihazları üretti. 2002'den itibaren BlackBerry adıyla push e-posta ve QWERTY klavyeli telefonlarla iş dünyasının standardı oldu. 2008'de pazarın zirvesindeyken iPhone ve Android'in dokunmatik ekran dalgası karşısında geriledi. BlackBerry 10 denemesi tutmadı; 2016'da donanım üretimini durdurdu ve bugün siber güvenlik yazılımlarına odaklanıyor.",
       "models": [
         "BlackBerry 850",
@@ -314,7 +314,7 @@
       "founded": "1975",
       "status": "withdrawn",
       "short": "Windows Phone ve Lumia ile üçüncü ekosistemi kurmaya çalıştı; Nokia'yı satın aldı ama telefon işinden çekildi.",
-      "story": "Microsoft 1975'te yazılım şirketi olarak kuruldu; 2000'lerde Windows Mobile ile kurumsal PDA pazarında yer aldı. 2010'da Windows Phone'u tanıttı; 2014'te Nokia'nın telefon birimini satın alarak Lumia serisini devraldı. Lumia 920/950 gibi modeller iyi kameralara sahipti ancak uygulama ekosistemi zayıf kaldı. 2016'da özellikli telefon işini sattı; 2020'de çift ekranlı Surface Duo'yu denedi ve 2023'te telefon donanımından tamamen çekildi.",
+      "story": "Microsoft 1975'te yazılım şirketi olarak kuruldu; 2000'lerde Windows Mobile ile kurumsal PDA pazarında yer aldı. 2010'da Windows Phone'u tanıttı; 2014'te Nokia'nın telefon birimini satın alarak Lumia serisini devraldı. Lumia 920/950 gibi modellerin kameraları iyiydi ancak uygulama ekosistemi zayıf kaldı. 2016'da özellikli telefon işini sattı; 2020'de çift ekranlı Surface Duo'yu denedi ve 2023'te telefon donanımından tamamen çekildi.",
       "models": [
         "Windows Mobile",
         "Lumia 920",
@@ -330,7 +330,7 @@
       "founded": "1992",
       "status": "withdrawn",
       "short": "PalmPilot ile cep bilgisayarını icat etti; Treo ve webOS'lu Pre ile akıllı telefon tarihine iz bıraktı.",
-      "story": "Palm 1992'de kuruldu ve 1996'da PalmPilot ile avuç içi bilgisayarı kitlelere tanıttı. 2000'lerde Treo serisiyle telefon + PDA birleşimini popülerleştirdi. 2009'da webOS işletim sistemli Palm Pre'yi tanıttı; çoklu görev ve kart tabanlı arayüzü çağının ötesindeydi. HP 2010'da Palm'ı satın aldı ancak webOS donanımı tutmadı; marka sonradan lisanslı aksesuar/yardımcı cihazlarda kullanıldı.",
+      "story": "Palm 1992'de kuruldu ve 1996'da PalmPilot ile avuç içi bilgisayarı kitlelere tanıttı. 2000'lerde Treo serisiyle telefon + PDA birleşimini popülerleştirdi. 2009'da webOS işletim sistemli Palm Pre'yi tanıttı; çoklu görev ve kart tabanlı arayüzüyle dikkat çekti. HP 2010'da Palm'ı satın aldı ancak webOS donanımı tutmadı; marka sonradan lisanslı aksesuar/yardımcı cihazlarda kullanıldı.",
       "models": [
         "PalmPilot",
         "Treo 650",
@@ -360,7 +360,7 @@
       "country": "Tayvan",
       "founded": "1989",
       "status": "active",
-      "short": "Anakart ve laptop devi; ZenFone serisi ve ROG Phone oyun telefonlarıyla niş ama sadık bir kitleye sahip.",
+      "short": "Anakart ve laptop devi; ZenFone serisi ve ROG Phone oyun telefonlarıyla niş ama sadık bir kitlesi var.",
       "story": "Asus 1989'da anakart üretimiyle başladı; 2000'lerde laptop ve netbook pazarında büyüdü. 2014'te ZenFone serisiyle akıllı telefonlara girdi; uygun fiyatlı modeller ve sonradan kompakt amiral gemileriyle dikkat çekti. 2018'de ROG Phone ile oyun telefonu kategorisini ciddiye alan ilk büyük markalardan biri oldu. Telefon pazarındaki payı sınırlı olsa da oyun ve kompaktlık odaklı modelleri sürüyor.",
       "models": [
         "ZenFone",
@@ -426,13 +426,13 @@
       "founded": "2007",
       "status": "active",
       "short": "Transsion'un giriş seviyesi markası; özellikle Afrika ve Güney Asya'da ilk telefonunu alanlara ulaşıyor.",
-      "story": "Itel, Transsion grubunun en erişilebilir markası olarak özellikli telefonlar ve giriş seviyesi Android modeller üretiyor. Afrika ve Güney Asya'da geniş bir bayi ağı ve düşük fiyat politikasıyla milyonlarca kullanıcıya ulaştı. Son yıllarda büyük bataryalı akıllı telefonlar ve akıllı saat/aksesuar ekosistemiyle ürün yelpazesini genişletiyor.",
+      "story": "Itel, Transsion grubunun en erişilebilir markası olarak özellikli telefonlar ve giriş seviyesi Android modeller üretiyor. Afrika ve Güney Asya'da geniş bir bayi ağı ve düşük fiyat politikasıyla milyonlarca kullanıcıya ulaştı. Büyük bataryalı akıllı telefonlar ve akıllı saat/aksesuar ekosistemiyle ürün yelpazesini genişletiyor.",
       "models": [
         "itel A serisi",
         "itel S serisi",
         "itel feature phone"
       ],
-      "legacy": "Gelişen pazarlarda dijital kapsayıcılığın kapısını açan giriş seviyesi marka."
+      "legacy": "Gelişen pazarlarda giriş seviyesi telefonlarla dijital erişimi yaygınlaştıran marka."
     },
     {
       "id": "micromax",
@@ -780,7 +780,7 @@
       "country": "Japonya",
       "founded": "1935",
       "status": "limited",
-      "short": "Japonya'da arrows markasıyla bilinen bilişim devi; telefon işini son yıllarda ayrı şirketlere devretti.",
+      "short": "Japonya'da arrows markasıyla bilinen bilişim şirketi; telefon işini ayrı şirketlere devretti.",
       "story": "Fujitsu 1935'te Fuji Tsushinki olarak kuruldu; bilişim, sunucu ve telekomünikasyon teknolojilerinde büyük bir Japon şirketi oldu. Japonya'da arrows markasıyla operatörlere akıllı telefonlar üretti; dayanıklılık ve yerel özelliklerle bilindi. 2010'ların sonunda telefon birimini ayrı bir şirkete (FCNT) devretti; marka bugün sınırlı ölçüde ve bölgesel olarak görünüyor.",
       "models": [
         "Fujitsu arrows",

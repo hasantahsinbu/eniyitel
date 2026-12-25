@@ -402,7 +402,7 @@ function onHit(evt) {
 function onScan(evt) {
   const st = SCAN_STATUS[evt.status] || ['kontrol edildi', ''];
   const now = $('#scan-now-text');
-  now.innerHTML = `${esc(evt.name)} <span class="now-status ${st[1]}">— ${esc(st[0])}</span>`;
+  now.innerHTML = `${esc(evt.name)} <span class="now-status ${st[1]}">· ${esc(st[0])}</span>`;
   state.scan.done = evt.done || 0;
   state.scan.total = evt.total || 0;
   setProgress({

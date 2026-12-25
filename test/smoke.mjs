@@ -260,7 +260,7 @@ test('telefon sayfası SEO meta, canonical, OG/Twitter ve JSON-LD üretir', () =
   assert.ok(html.includes('/js/phone-page.js'));
   assert.ok(html.includes('/menu.js'));
   assert.ok(html.includes('id="i-share"'));
-  assert.ok(html.includes('href="/modeller.html?phone=14934#asistan"'), 'telefon sayfası bağlamlı asistan bağlantısı tavermelı');
+  assert.ok(html.includes('href="/asistan.html?phone=14934"'), 'telefon sayfası bağlamlı asistan bağlantısı tavermelı');
   assert.ok(html.includes('id="i-spark"'));
 });
 test('telefon sayfası HTML ve JSON-LD çıktısında kaçış uygular, güvensiz URL kullanmaz', () => {
@@ -1424,7 +1424,16 @@ test('Faz 4 arayüz bağlantıları: akış ucu, bağlam çubuğu, ön seçim ve
   assert.ok(resultsSrc.includes('ask-assistant-btn') && resultsSrc.includes('profileName='));
   assert.ok(resultsSrc.includes('buildResultsQuery'), 'results-page.js buildResultsQuery içe aktarmalı');
   const izleme = fs.readFileSync(new URL('../public/izleme.html', import.meta.url), 'utf8');
-  assert.ok(izleme.includes('modeller.html#asistan'));
+  assert.ok(izleme.includes('href="/asistan.html"'));
+  const asistanHtml = fs.readFileSync(new URL('../public/asistan.html', import.meta.url), 'utf8');
+  for (const needle of ['id="ai-chat-log"', 'id="ai-chat-context"', 'id="ai-chat-form"', 'src="/js/asistan-page.js"', 'src="/js/watchlist-global.js"']) {
+    assert.ok(asistanHtml.includes(needle), `asistan.html eksik: ${needle}`);
+  }
+  const asistanSrc = fs.readFileSync(new URL('../public/js/asistan-page.js', import.meta.url), 'utf8');
+  for (const needle of ['/api/ai/chat/stream', 'parseChatCriteriaFromUrl', 'chatContextPayload', 'ai-preselect', 'watchlistIds', "watchlist:change", '/api/ai/status']) {
+    assert.ok(asistanSrc.includes(needle), `asistan-page.js eksik: ${needle}`);
+  }
+  assert.ok(resultsSrc.includes('/asistan.html?'));
   const css = fs.readFileSync(new URL('../public/styles.css', import.meta.url), 'utf8');
   assert.ok(css.includes('.ai-cursor') && css.includes('.ai-preselect') && css.includes('.ai-chat-context'));
 });
@@ -2152,7 +2161,7 @@ test('theme-init.js tercihi yükler, döngü yapar, sistem değişimini ve sekme
 test('tüm statik sayfalar ve SSR telefon şablonları PWA, tema ve erişilebilirlik işaretlerini taşır', () => {
   const pages = [
     'index.html', 'sonuclar.html', 'efsaneler.html', 'katlanabilir.html',
-    'markalar.html', 'sozluk.html', 'modeller.html', 'izleme.html', 'offline.html',
+    'markalar.html', 'sozluk.html', 'modeller.html', 'izleme.html', 'offline.html', 'asistan.html',
   ];
   for (const name of pages) {
     const html = publicFile(name).toString('utf8');
@@ -2200,9 +2209,29 @@ test('stil dosyası açık tema, odak halkası, içeriğe geç bağlantısı ve 
     assert.ok(css.includes(token), `styles.css eksik: ${token}`);
   }
   assert.equal(css.includes('outline: none'), false, 'styles.css içinde outline: none kalmamalı');
-  assert.ok(css.includes('[data-theme="light"] .grad { background-image:'), 'açık tema gradyan metni clip korumalı olmalı');
-  assert.ok(css.includes('[data-theme="light"] .site-header'), 'açık tema başlık zemini tanımlı olmalı');
+  assert.equal(/--([a-z0-9-]+):\s*var\(--\1\)/.test(css), false, 'CSS değişkeni kendine referans vermemeli');
+  assert.equal(css.includes('background-clip: text'), false, 'gradyan metin kullanılmamalı');
+  assert.equal(css.includes('.grad'), false, 'kullanılmayan gradyan metin sınıfı kalmamalı');
+  assert.equal(css.includes('backdrop-filter'), false, 'buzlu cam paneller kullanılmamalı');
+  assert.equal(css.includes('.eyebrow'), false, 'büyük harfli üst etiket sınıfı kullanılmamalı');
+  assert.equal(css.includes('.how-no'), false, 'dekoratif adım numarası kalmamalı');
+  assert.equal(css.includes('text-transform: uppercase'), false, 'tamamı büyük harf etiket kalmamalı');
+  assert.equal(css.includes('border-left'), false, 'kart sol kenarlık deseni kullanılmamalı');
+  assert.equal(css.includes('Sora'), false, 'Sora fontu kullanılmamalı');
+  assert.equal(css.includes('Manrope'), false, 'Manrope fontu kullanılmamalı');
+  assert.equal(css.includes('.match-ring'), false, 'dairesel skor rozeti kullanılmamalı');
+  assert.ok(css.includes('.match-score'), 'doğrusal uyum puanı stili tanımlı olmalı');
+  assert.ok(css.includes('--muted: #b8c5d6'), 'koyu tema ikincil metin kontrastı yükseltilmeli');
   assert.ok(css.includes('[data-theme="light"] .modal-backdrop'), 'açık tema modal örtüsü tanımlı olmalı');
+  assert.ok(css.includes('background: var(--bg);'), 'başlık zemini tema değişkenini kullanmalı');
+  const renderSrc = publicFile('js/render.js').toString('utf8');
+  assert.ok(renderSrc.includes('matchScoreHtml'));
+  assert.equal(renderSrc.includes('🏆'), false, 'karşılaştırmada emoji ikon kullanılmamalı');
+  for (const page of ['index.html', 'sonuclar.html', 'efsaneler.html', 'katlanabilir.html', 'markalar.html', 'sozluk.html', 'modeller.html', 'izleme.html']) {
+    const pageHtml = publicFile(page).toString('utf8');
+    assert.ok(pageHtml.includes('Plus+Jakarta+Sans') && pageHtml.includes('Public+Sans'), `${page}: yeni fontlar yüklenmeli`);
+    assert.equal(/family=(?:Sora|Manrope)/.test(pageHtml), false, `${page}: eski font kalmamalı`);
+  }
 });
 
 test('modal betiği odak tuzağı, ilk odak, Escape ve odak geri vermeyi uygular; sayfalar bunu ortak kullanır', () => {

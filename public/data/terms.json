@@ -3,7 +3,7 @@
     {
       "key": "all",
       "name": "Tümü",
-      "icon": "spark"
+      "icon": "star"
     },
     {
       "key": "ekran",
@@ -451,7 +451,7 @@
       "category": "kamera",
       "term": "PDAF / otomatik odak",
       "short": "Faz farkı algılama ile hızlı ve isabetli odaklanma sağlayan otomatik odak teknolojisidir.",
-      "detail": "PDAF (Phase Detection Autofocus) sensördeki özel piksellerle lensin odak yönünü hızlıca bulur; hareketli nesnelerde ve düşük ışıkta avantaj sağlar. Günümüzde birçok kamera PDAF veya gelişmiş tüm piksel çift çekirdekli AF kullanır. Kontrast AF ise daha yavaş ama kesin olabilir; lazer AF kısa mesafede yardımcı olur.",
+      "detail": "PDAF (Phase Detection Autofocus) sensördeki özel piksellerle lensin odak yönünü hızlıca bulur; hareketli nesnelerde ve düşük ışıkta avantaj sağlar. Birçok kamera PDAF veya gelişmiş tüm piksel çift çekirdekli AF kullanır. Kontrast AF ise daha yavaş ama kesin olabilir; lazer AF kısa mesafede yardımcı olur.",
       "tip": "Hareketli çocuk/evcil hayvan çekiyorsan hızlı PDAF ve iyi Af performansı önemli.",
       "example": "Örnek: “PDAF, lazer AF” → hızlı odaklama.",
       "tags": [
@@ -466,7 +466,7 @@
       "id": "telefoto",
       "category": "kamera",
       "term": "Telefoto lens",
-      "short": "Uzağı optik olarak yakınlaştıran, ana kameradan farklı odak uzaklığına sahip kamera modülü.",
+      "short": "Uzağı optik olarak yakınlaştıran, ana kameradan farklı odak uzaklığındaki kamera modülü.",
       "detail": "Telefoto lens genelde 2x, 3x, 5x veya 10x optik zoom sunar. Gerçek telefoto, portre ve uzak nesne çekimlerinde detay kaybını azaltır; dijital zoom gibi pikselleri kırpmaz. Telefoto lenste de OIS olması düşük ışıkta ve uzun zoom'da netliği artırır.",
       "tip": "Sık zoom yapıyorsan gerçek telefoto lensi olan modele bak; reklamlardaki “100x” dijital zoom yanıltıcı olabilir.",
       "example": "Örnek: “50 MP 5x optik telefoto” → 5 kat fiziksel yakınlaştırma.",
@@ -591,7 +591,7 @@
       "category": "pil",
       "term": "mAh (batarya kapasitesi)",
       "short": "Bataryanın depoladığı elektrik yükünü gösteren kapasite birimi; yüksek değer genelde daha uzun ömür demek.",
-      "detail": "5000 mAh, 6000 mAh gibi değerler pilin enerji kapasitesini gösterir. Ancak gerçek kullanım süresi yalnızca mAh'a bağlı değildir; ekran boyutu/parlaklığı, çipset verimliliği, yazılım ve şebeke koşulları da belirleyicidir. Aynı mAh değerine sahip iki telefondan verimli olan daha uzun dayanabilir.",
+      "detail": "5000 mAh, 6000 mAh gibi değerler pilin enerji kapasitesini gösterir. Ancak gerçek kullanım süresi yalnızca mAh'a bağlı değildir; ekran boyutu/parlaklığı, çipset verimliliği, yazılım ve şebeke koşulları da belirleyicidir. Aynı mAh değerindeki iki telefondan verimli olan daha uzun dayanabilir.",
       "tip": "mAh'ı ekran, çipset ve bağımsız aktif kullanım testleriyle birlikte değerlendir.",
       "example": "Örnek: “6000 mAh” → büyük batarya; ama ağırlık ve kalınlık da artabilir.",
       "tags": [
@@ -606,7 +606,7 @@
       "category": "pil",
       "term": "Li-ion / Li-Po / Si/C batarya",
       "short": "Telefonlarda kullanılan lityum tabanlı batarya türleri. Si/C, daha yüksek kapasite için silikon-karbon katot kullanır.",
-      "detail": "Li-ion ve Li-Po (lityum polimer) yaygın lityum bataryalardır; enerji yoğunluğu ve hafiflikleri avantajdır. Yeni nesil Si/C (silikon-karbon) bataryalar aynı hacimde daha yüksek kapasite sunar; son yıllarda 6000–8000 mAh telefonlarda görülür. Pil kimyası ömrü, şarj hızı ve sıcaklık davranışını etkiler.",
+      "detail": "Li-ion ve Li-Po (lityum polimer) yaygın lityum bataryalardır; enerji yoğunluğu ve hafiflikleri avantajdır. Yeni nesil Si/C (silikon-karbon) bataryalar aynı hacimde daha yüksek kapasite sunar; 6000–8000 mAh telefonlarda görülür. Pil kimyası ömrü, şarj hızı ve sıcaklık davranışını etkiler.",
       "tip": "Yeni model alırken batarya kimyası ve şarj yönetimi hakkında üretici açıklamalarına bak.",
       "example": "Örnek: “Si/C Li-Ion 7000 mAh” → yeni nesil yüksek kapasiteli batarya.",
       "tags": [
@@ -728,7 +728,7 @@
       "id": "4g-lte",
       "category": "baglanti",
       "term": "4G / LTE",
-      "short": "Günümüzde en yaygın mobil internet standardı; çoğu günlük iş için yeterli hız sunar.",
+      "short": "En yaygın mobil internet standardı; çoğu günlük iş için yeterli hız sunar.",
       "detail": "4G LTE, video izleme, sosyal medya, harita ve görüntülü görüşme gibi işlerin büyük kısmını rahatça karşılar. Kapsama alanı 5G'den çok daha geniştir ve pil tüketimi genelde daha düşüktür. 4G destekli bir telefon, 5G olmayan bölgelerde sorunsuz çalışır.",
       "tip": "Bütçe telefonlarında 4G genelde yeterlidir; 5G şart değilse fiyattan tasarruf edebilirsin.",
       "example": "Örnek: “4G LTE, VoLTE” → geniş kapsamalı mobil internet ve sesli görüşme.",
@@ -954,7 +954,7 @@
       "category": "yazilim",
       "term": "Android sürümü",
       "short": "Google'ın mobil işletim sistemi; sürüm numarası yeni özellikler ve güvenlik güncellemelerini gösterir.",
-      "detail": "Android açık kaynaklıdır ve birçok üretici kendi arayüzüyle (One UI, HyperOS, ColorOS vb.) kullanır. Sürüm numarası (Android 15, 16 gibi) yeni API'ler ve özellikler getirir; ama asıl güvenlik güncellemelerinin düzenli gelmesi daha kritiktir. Bazı üreticiler 7 yıla kadar güncelleme taahhüdü verir.",
+      "detail": "Android açık kaynaklıdır ve birçok üretici kendi arayüzüyle (One UI, HyperOS, ColorOS vb.) kullanır. Sürüm numarası (Android 15, 16 gibi) yeni API'ler ve özellikler getirir; ama asıl güvenlik güncellemelerinin düzenli gelmesi daha önemlidir. Bazı üreticiler 7 yıla kadar güncelleme taahhüdü verir.",
       "tip": "Ürün sayfasındaki Android sürümüne ve kaç yıl güncelleme sözü verildiğine birlikte bak.",
       "example": "Örnek: “Android 16, 7 yıl güncelleme”.",
       "tags": [
@@ -1017,7 +1017,7 @@
       "id": "microsd",
       "category": "yazilim",
       "term": "microSD kart yuvası",
-      "short": "Hafıza kartı takılarak depolama alanını artırmayı sağlayan yuvadır; günümüzde amiral gemilerinde nadirdir.",
+      "short": "Depolama alanını genişletmek için hafıza kartı takılan yuvadır; amiral gemilerinde nadirdir.",
       "detail": "microSD kart fotoğraf, video ve müzik arşivi için ucuz depolama sağlar. Ancak kartlar dahili UFS depolamadan çok daha yavaştır; uygulama ve oyun kurulumu çoğu cihazda desteklenmez. Bazı yuvalar SIM kartla paylaşımlıdır (hibrit SIM/microSD).",
       "tip": "Depolama ihtiyacın varsa 128/256 GB dahili modeli tercih et; microSD'yi arşiv için ek olarak gör.",
       "example": "Örnek: “Dual SIM + microSD (hibrit)” → SIM veya kart için ortak yuva.",
@@ -1065,7 +1065,7 @@
       "category": "ses",
       "term": "Stereo hoparlör",
       "short": "Sağ ve sol olmak üzere iki ayrı hoparlörden ses veren kurulum; mono tek hoparlörden belirgin olarak daha iyidir.",
-      "detail": "Stereo hoparlörler video ve oyunlarda yön hissi ve daha dolgun ses sağlar. Genelde biri alt kenarda, biri ekran üstü kulaklık bölgesinde olur. Hoparlörün ses seviyesi (dB) ve bas kalitesi modelden modele değişir; stereo yazması tek başına mükemmel ses demek değildir.",
+      "detail": "Stereo hoparlörler video ve oyunlarda yön hissi ve daha dolgun ses sağlar. Genelde biri alt kenarda, biri ekran üstü kulaklık bölgesinde olur. Hoparlörün ses seviyesi (dB) ve bas kalitesi modelden modele değişir; stereo yazması tek başına iyi ses anlamına gelmez.",
       "tip": "Video izliyorsan stereo hoparlör ara; ses seviyesi için bağımsız hoparlör testlerine bak.",
       "example": "Örnek: “Stereo hoparlör, Dolby Atmos”.",
       "tags": [
@@ -1112,7 +1112,7 @@
       "category": "ses",
       "term": "LUFS (hoparlör ses seviyesi)",
       "short": "GSMArena'nın hoparlörü sabit bir ses seviyesinde ölçtüğü ortalama ses yüksekliği birimidir; yüksek (daha az negatif) daha gürültülü demektir.",
-      "detail": "LUFS (Loudness Units Full Scale) insan kulağının algıladığı ses yüksekliğini ölçer. Testlerde örneğin -24 LUFS, -18 LUFS'tan daha sessizdir. Hoparlörün sadece yüksek ses vermesi değil, bozulmadan ve dengeli ses vermesi de önemlidir. Bazı modellerde ses seviyesi yüksek olsa da bas zayıf olabilir.",
+      "detail": "LUFS (Loudness Units Full Scale) insan kulağının algıladığı ses yüksekliğini ölçer. Testlerde örneğin -24 LUFS, -18 LUFS'tan daha sessizdir. Hoparlörün yüksek ses vermesi kadar bozulmadan ve dengeli çalması da önemlidir. Bazı modellerde ses seviyesi yüksek olsa da bas zayıf olabilir.",
       "tip": "Hoparlör karşılaştırırken LUFS/dB ölçümüne ve bozulma yorumlarına birlikte bak.",
       "example": "Örnek: “Hoparlör: -24.5 LUFS” → ortalama bir ses seviyesi.",
       "tags": [

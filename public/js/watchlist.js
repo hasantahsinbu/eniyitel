@@ -170,12 +170,12 @@ export function buildWatchButton(item, { variant = 'ghost', label = 'İzlemeye E
   const action = on ? 'İzleme listesinden çıkar' : 'İzlemeye ekle';
   const attrs = `${watchDataAttrs(clean)} data-watch-label="${esc(label)}" data-watch-active-label="${esc(activeLabel)}"`;
   if (variant === 'icon') {
-    return `<button type="button" class="icon-btn btn-watch ${on ? 'active' : ''}" ${attrs} title="${esc(action)}" aria-label="${esc(clean.name)} — ${esc(action)}" aria-pressed="${on}">${icon('watch')}</button>`;
+    return `<button type="button" class="icon-btn btn-watch ${on ? 'active' : ''}" ${attrs} title="${esc(action)}" aria-label="${esc(clean.name)} · ${esc(action)}" aria-pressed="${on}">${icon('watch')}</button>`;
   }
   if (variant === 'mini') {
-    return `<button type="button" class="btn-ghost btn-sm btn-watch ${on ? 'active' : ''}" ${attrs} title="${esc(action)}" aria-label="${esc(clean.name)} — ${esc(action)}" aria-pressed="${on}">${icon('watch')} <span data-watch-label>${esc(on ? activeLabel : label)}</span></button>`;
+    return `<button type="button" class="btn-ghost btn-sm btn-watch ${on ? 'active' : ''}" ${attrs} title="${esc(action)}" aria-label="${esc(clean.name)} · ${esc(action)}" aria-pressed="${on}">${icon('watch')} <span data-watch-label>${esc(on ? activeLabel : label)}</span></button>`;
   }
-  return `<button type="button" class="btn-ghost btn-sm btn-watch ${on ? 'active' : ''}" ${attrs} title="${esc(action)}" aria-label="${esc(clean.name)} — ${esc(action)}" aria-pressed="${on}">${icon('watch')} <span data-watch-label>${esc(on ? activeLabel : label)}</span></button>`;
+  return `<button type="button" class="btn-ghost btn-sm btn-watch ${on ? 'active' : ''}" ${attrs} title="${esc(action)}" aria-label="${esc(clean.name)} · ${esc(action)}" aria-pressed="${on}">${icon('watch')} <span data-watch-label>${esc(on ? activeLabel : label)}</span></button>`;
 }
 
 export function updateWatchCounts(root = document) {
@@ -198,7 +198,7 @@ export function syncWatchButtons(root = document) {
     if (span) span.textContent = on ? (btn.dataset.watchActiveLabel || 'İzlemede') : (btn.dataset.watchLabel || 'İzlemeye Ekle');
     const action = on ? 'İzleme listesinden çıkar' : 'İzlemeye ekle';
     btn.title = action;
-    btn.setAttribute('aria-label', btn.dataset.name ? `${btn.dataset.name} — ${action}` : action);
+    btn.setAttribute('aria-label', btn.dataset.name ? `${btn.dataset.name} · ${action}` : action);
   });
   updateWatchCounts(root);
 }

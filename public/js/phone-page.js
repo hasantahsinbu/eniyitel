@@ -8,7 +8,7 @@ function initShare() {
   if (!btn) return;
   btn.addEventListener('click', () => {
     const url = btn.dataset.shareUrl || location.href;
-    const title = btn.dataset.shareTitle ? `${btn.dataset.shareTitle} — En İyi Tel` : document.title;
+    const title = btn.dataset.shareTitle ? `${btn.dataset.shareTitle} · En İyi Tel` : document.title;
     shareLink({ url, title, button: btn });
   });
 }

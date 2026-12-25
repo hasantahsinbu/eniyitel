@@ -1,4 +1,4 @@
-# En İyi Tel — İnternetten canlı veriyle telefon öneri sitesi
+# En İyi Tel · İnternetten canlı veriyle telefon öneri sitesi
 
 Bütçeni, markanı ve ihtiyaçlarını söyle; site **GSMArena**'dan güncel telefon modellerini ve teknik özelliklerini, **Akakçe**'den ise canlı Türkiye fiyatlarını çeker. Adayları 12 kritere göre puanlayıp sana en uygun telefonu gerekçeleriyle birlikte önerir.
 
@@ -113,7 +113,7 @@ Betik kesintiden sonra kaldığı yerden devam eder; taze kayıtları atlar.
 - **Modeller & Anketler (`modeller.html`)**: 2020 ve sonrasında duyurulan tüm telefon modelleri (marka listeleri + telefon kayıtlarından derlenir); arama, marka/yıl filtresi, fiyat/tarih sıralaması, sayfalama ve model detay modalı. Ayrıca 21 topluluk anketi: en iyi telefon, en iyi fotoğraf/video çeken telefon, pil, oyun, katlanabilir, fiyat/performans, tasarım, yazılım, ekran, şarj, iPhone vs Android ve düellolar. **Telefon modeli seçilen tüm anketlerde (13 anket) arama sistemi vardır**: model adı/marka/yıl yazıp 2020+ katalogdan seçim yapılır; katlanabilir anketi yalnızca katlanabilirleri arar. **En efsane telefon hangisiydi?** anketi ise 2010'dan beri tüm telefonları (2020–2026 katalog + 2010–2019 modeller + 2010–2015 ikonik modeller; toplam ~1.480 model) arar. Katalog açılışta ve 10 dakikada bir internetten canlı tazelenir; yeni keşfedilen modellerde duyuru tarihi henüz bilinmiyorsa GSMArena model kimliğinden tahmin edilir, ürün sayfası açıldığında kesin tarih ve özellikler canlı çekilir. Marka, arayüz, iPhone vs Android ve ikili düellolar gibi tercih anketleri sabit seçenekli kalır. Oylar sunucuda `data/polls.json` içinde saklanır; kullanıcı oyunu değiştirebilir.
 - **Yapay zekâ ile doğal dil araması (`index.html`)**: İhtiyacını kendi cümlelerinle yaz (ör. “45 bin liraya kadar kamerası ve bataryası iyi bir telefon”). AI yalnızca bütçe, marka, katlanabilir, profil ve öncelik ağırlıklarına çevirir; anladığı kriterler önizleme çiplerinde gösterilir ve mevcut forma işlenir. **Sonuçları Göster**'e bastığında normal canlı GSMArena + Akakçe taraması çalışır; kriterleri formdan düzenleyebilir veya vazgeçebilirsin. AI kapalıysa/yanıt veremezse normal arama formu kullanılabilir.
 - **Yapay zekâ yorumu (`sonuclar.html` ve detay modalı)**: Sonuçların ilk 3'ü için isteğe bağlı olarak kısa Türkçe değerlendirme, artılar ve dikkat edilecekler üretilir; her telefonun detay modalında tek tek yorum alınabilir. Yorum yalnızca sayfadaki puanlar, özellik özetleri ve gerekçelere dayanır; yeni özellik uydurmaması için bağlam sunucuda temizlenir ve yalnızca izin verilen alanlar modele gider.
-- **Yapay zekâ asistanı (`modeller.html#asistan`)**: GSMArena özellikleri, Akakçe fiyatları, marka hikâyeleri ve topluluk anketlerine dayalı sohbet. Yanıtlar `/api/ai/chat/stream` üzerinden NDJSON ile gerçek zamanlı akar; araç çağrıları sırasında “Katalog taranıyor…” gibi durum satırı gösterilir, model yedeğine geçilirse yarım yanıt sıfırlanır. Yanıtlardaki telefonlar tıklanabilir **AI ön seçimi** kartları ve telefon çipleri olarak listelenir. **Bağlam çubuğu**, açtığın telefonu (`?phone=ID`), tarayıcıdaki izleme listesini ve sonuç sayfasından gelindiyse arama kriterlerini (`min`, `max`, `brands`, `foldable`, `w`, `profileName`) sunucuda doğrulanmış biçimde sohbete taşır; **Bağlamı temizle** ile kaldırılabilir. Yalnızca **okuma** yapan araçlarla (`search_phones`, `get_phone_detail`, `compare_phones`, `list_brands`, `get_brand_story`, `get_poll_results`) katalogdan yanıtlar; en fazla 3 araç turu yapar, oy kaydetmez, hiçbir veriyi değiştirmez. Sohbet geçmişi en fazla 8 mesajla sınırlıdır. Telefon sayfası, sonuç sayfası ve izleme listesindeki **Asistana Sor** bağlantıları bağlamı hazır taşır.
+- **Yapay zekâ asistanı (`asistan.html` / `modeller.html#asistan`)**: GSMArena özellikleri, Akakçe fiyatları, marka hikâyeleri ve topluluk anketlerine dayalı sohbet. Yanıtlar `/api/ai/chat/stream` üzerinden NDJSON ile gerçek zamanlı akar; araç çağrıları sırasında “Katalog taranıyor…” gibi durum satırı gösterilir, model yedeğine geçilirse yarım yanıt sıfırlanır. Yanıtlardaki telefonlar tıklanabilir **AI ön seçimi** kartları ve telefon çipleri olarak listelenir. **Bağlam çubuğu**, açtığın telefonu (`?phone=ID`), tarayıcıdaki izleme listesini ve sonuç sayfasından gelindiyse arama kriterlerini (`min`, `max`, `brands`, `foldable`, `w`, `profileName`) sunucuda doğrulanmış biçimde sohbete taşır; **Bağlamı temizle** ile kaldırılabilir. Yalnızca **okuma** yapan araçlarla (`search_phones`, `get_phone_detail`, `compare_phones`, `list_brands`, `get_brand_story`, `get_poll_results`) katalogdan yanıtlar; en fazla 3 araç turu yapar, oy kaydetmez, hiçbir veriyi değiştirmez. Sohbet geçmişi en fazla 8 mesajla sınırlıdır. Telefon sayfası, sonuç sayfası ve izleme listesindeki **Asistana Sor** bağlantıları bağlamı hazır taşır.
 - **Katlanabilir telefonlar (`katlanabilir.html`)**: Bütçeye göre telefon formunun katlanabilirlere özel hâli. Fold, Flip, Razr, Magic V, Mate X, Find N, Mix Fold, OnePlus Open, X Fold gibi modeller isimlerinden otomatik ayırt edilir; `foldable=1` parametresiyle aynı canlı tarama, puanlama ve sonuç ekranı kullanılır. Sonuç sayfasında katlanabilir filtresi çip olarak görünür ve “Aramayı Değiştir” katlanabilir formuna döner.
 - **Efsaneler (`efsaneler.html`)**: Telefonlarla ilgili 63 efsane, marka kavgası ve tartışma; arama, kategori ve sonuç etiketi filtreleriyle. Her kartta kısa cevap, detaylı açıklama, pratik tavsiye ve dayanak bulunur.
 - **Marka Hikayeleri (`markalar.html`)**: Katalogdaki tüm markalar + sektörden çekilmiş tarihi markalar dahil 53 markanın kuruluş, yükseliş ve düşüş hikayesi. Aktif / sınırlı-niş / sektörden çekildi durum filtresi ve arama.
@@ -125,14 +125,14 @@ Betik kesintiden sonra kaldığı yerden devam eder; taze kayıtları atlar.
 
 ## Nasıl çalışır?
 
-1. **Keşif** — Seçilen markaların GSMArena marka listeleri alınır; tablet/saat ve 2023 öncesi modeller elenir. Marka başına en yeni 60 aday havuza girer.
-2. **Sınıflandırma** — Önbellekteki kayıtlar tazeliklerine göre ayrılır:
+1. **Keşif**: Seçilen markaların GSMArena marka listeleri alınır; tablet/saat ve 2023 öncesi modeller elenir. Marka başına en yeni 60 aday havuza girer.
+2. **Sınıflandırma**: Önbellekteki kayıtlar tazeliklerine göre ayrılır:
    - fiyatı ve özellikleri taze olanlar doğrudan havuza eklenir (anında sonuç),
    - fiyatı eskimiş olanlar Akakçe'den yeniden fiyatlanır,
    - bütçeye uyanların eksik teknik özellikleri GSMArena'dan çekilir.
-3. **Fiyat eşleştirme** — Akakçe'de model adına göre arama yapılır. "Z Fold8" ↔ "Z Fold 8", "S24+" ↔ "S24 Plus", "5G" ekleri gibi yazım farkları normalize edilir; `Pro, Max, Ultra, FE, Plus, 5G, 4G…` gibi ayırt edici ek kelimeler yanlış eşleşmeyi engeller. En düşük satıcı teklifi ve depolama/RAM varyantı alınır.
-4. **Özellik çıkarımı** — Ekran (panel, Hz, ppi, parlaklık), çipset sınıfı, kamera modülleri (sensör, diyafram, OIS, optik zoom, ultra geniş, ön kamera, video), batarya (mAh, kablolu/kablosuz şarj, GSMArena aktif kullanım testi), ağırlık, IP sertifikası, güncelleme taahhüdü, depolama vb. ham metinlerden sayısal metriklere dönüştürülür.
-5. **Puanlama** — Her metrik mutlak kalite çapalarıyla 0–100'e taşınır (ör. kamera 35–165 ham puan aralığı, güncelleme 2–7 yıl). Fiyat/performans, kalite endeksinin fiyata oranıyla havuz içinde göreli hesaplanır. Seçtiğin ağırlıklarla ağırlıklı ortalama alınır ve **uyum puanı** üretilir; gerekçe ve uyarılar en yüksek katkılı kriterlerden otomatik yazılır.
+3. **Fiyat eşleştirme**: Akakçe'de model adına göre arama yapılır. "Z Fold8" ↔ "Z Fold 8", "S24+" ↔ "S24 Plus", "5G" ekleri gibi yazım farkları normalize edilir; `Pro, Max, Ultra, FE, Plus, 5G, 4G…` gibi ayırt edici ek kelimeler yanlış eşleşmeyi engeller. En düşük satıcı teklifi ve depolama/RAM varyantı alınır.
+4. **Özellik çıkarımı**: Ekran (panel, Hz, ppi, parlaklık), çipset sınıfı, kamera modülleri (sensör, diyafram, OIS, optik zoom, ultra geniş, ön kamera, video), batarya (mAh, kablolu/kablosuz şarj, GSMArena aktif kullanım testi), ağırlık, IP sertifikası, güncelleme taahhüdü, depolama vb. ham metinlerden sayısal metriklere dönüştürülür.
+5. **Puanlama**: Her metrik mutlak kalite çapalarıyla 0–100'e taşınır (ör. kamera 35–165 ham puan aralığı, güncelleme 2–7 yıl). Fiyat/performans, kalite endeksinin fiyata oranıyla havuz içinde göreli hesaplanır. Seçtiğin ağırlıklarla ağırlıklı ortalama alınır ve **uyum puanı** üretilir; gerekçe ve uyarılar en yüksek katkılı kriterlerden otomatik yazılır.
 
 ### Kriterler ve ham karşılıkları
 
@@ -153,8 +153,8 @@ Betik kesintiden sonra kaldığı yerden devam eder; taze kayıtları atlar.
 
 ## Veri kaynakları ve site dostu politika
 
-- **GSMArena** (`www.gsmarena.com`) — model listeleri ve ürün sayfaları HTML olarak ayrıştırılır.
-- **Akakçe** (`www.akakce.com`) — arama sayfasındaki gömülü ürün verisi okunur; en düşük fiyat, satıcı sayısı ve teklif bağlantısı alınır.
+- **GSMArena** (`www.gsmarena.com`): model listeleri ve ürün sayfaları HTML olarak ayrıştırılır.
+- **Akakçe** (`www.akakce.com`): arama sayfasındaki gömülü ürün verisi okunur; en düşük fiyat, satıcı sayısı ve teklif bağlantısı alınır.
 
 Her iki site de kısa süreli yoğun trafikte `429` döndürebilir. Bu yüzden:
 
@@ -229,6 +229,7 @@ public/
   markalar.html         Marka hikayeleri sayfası: 53 marka, durum filtresi ve arama
   sozluk.html           Özellik rehberi: 69 terim, kategori filtresi ve arama
   modeller.html         Tüm modeller (2020+) + anketler sayfası + model detay modalı
+  asistan.html          Bağımsız telefon asistanı sayfası (GSMArena + Akakçe + site bağlamıyla sohbet)
   izleme.html           İzleme listesi sayfası (localStorage + önbellek/canlı fiyat güncelleme, noindex)
   styles.css            Tüm stiller (koyu/açık tema değişkenleri, odak, atlama bağlantısı, hareket azaltma)
   menu.js               Tüm sayfalarda ortak menü, tema düğmesi, atlama bağlantısı, service worker kaydı ve CSP uyumlu ortak görsel yedeği
@@ -252,6 +253,7 @@ public/
     results-page.js     Sonuç sayfası başlatma ve kriter çubuğu
     home.js             Ana sayfa / katlanabilir form başlatma
     phone-page.js       Telefon sayfası paylaşma ve canlı fiyat güncelleme
+    asistan-page.js     Bağımsız asistan sayfası: akışlı sohbet, bağlam, ön seçim ve izleme düğmeleri
     watchlist.js        İzleme listesi localStorage yardımcıları, düğme üretimi ve global senkronizasyon
     watchlist-global.js Tüm sayfalarda izleme düğmelerini ve sayaçları bağlar
     watchlist-page.js   /izleme.html kart çizimi, canlı fiyat güncelleme ve liste yönetimi
@@ -269,9 +271,9 @@ data/                   Çalışma zamanı önbelleği (lists/, phones/) ve git 
 exports/                Dışa aktarılan arşivler (git dışı)
 ```
 
-Kısayol yolları: `/sonuclar` → `sonuclar.html`, `/katlanabilir` → `katlanabilir.html`, `/efsaneler` → `efsaneler.html`, `/markalar` → `markalar.html`, `/sozluk` ve `/ozellik-rehberi` → `sozluk.html`, `/modeller` ve `/anketler` → `modeller.html`, `/izleme` → `izleme.html`. Anket oyları çalışma zamanında `data/polls.json` dosyasına yazılır (`.gitignore` ile repodan uzak tutulur). Sayfa verileri `public/data/*.json` dosyalarından `fetch` ile yüklenir; geliştirme için derleme/bundle adımı yoktur. `.env` mevcut kabuk değişkenlerini ezmeden otomatik yüklenir.
+Kısayol yolları: `/sonuclar` → `sonuclar.html`, `/katlanabilir` → `katlanabilir.html`, `/efsaneler` → `efsaneler.html`, `/markalar` → `markalar.html`, `/sozluk` ve `/ozellik-rehberi` → `sozluk.html`, `/modeller` ve `/anketler` → `modeller.html`, `/asistan` → `asistan.html`, `/izleme` → `izleme.html`. Anket oyları çalışma zamanında `data/polls.json` dosyasına yazılır (`.gitignore` ile repodan uzak tutulur). Sayfa verileri `public/data/*.json` dosyalarından `fetch` ile yüklenir; geliştirme için derleme/bundle adımı yoktur. `.env` mevcut kabuk değişkenlerini ezmeden otomatik yüklenir.
 
-Ağ gerektirmeyen doğrulama testleri için: `npm test` (model eşleştirme, özellik çıkarımı, puanlama, yüzde ağırlık modeli, efsane/marka/terim verilerinin JSON'dan tarayıcı gibi yüklenmesi, telefon kaydı doğrulaması, `.env.example` değişken kapsamı, katlanabilir tespiti, 2020+ model kataloğu, anket oy mantığı, tüm sayfalarda menü-ikon bütünlüğü, sahte `fetch` ile AI katmanı — JSON doğrulama, model/429 yedeği, önbellek, salt-okuma araç döngüsü ve Türkçe hata yanıtları —, güvenlik başlıkları/CSP hash'leri, IP/TRUST_PROXY ve aynı-kaynak denetimi, hız sınırlayıcı, atomik JSON yazımı, `test/fixtures/` altındaki deterministik ayrıştırma fikstürleri, PWA manifest/ikon bütünlüğü, service worker önbellek/API dışlama politikası, tema başlangıç mantığı, açık tema/odak/hareket azaltma CSS kuralları ve erişilebilir modal davranışı sınanır). Aynı kontroller `.github/workflows/ci.yml` içinde Node 20/22/24 için bağımlılıksız çalışır.
+Ağ gerektirmeyen doğrulama testleri için: `npm test` (model eşleştirme, özellik çıkarımı, puanlama, yüzde ağırlık modeli, efsane/marka/terim verilerinin JSON'dan tarayıcı gibi yüklenmesi, telefon kaydı doğrulaması, `.env.example` değişken kapsamı, katlanabilir tespiti, 2020+ model kataloğu, anket oy mantığı, tüm sayfalarda menü-ikon bütünlüğü, sahte `fetch` ile AI katmanı (JSON doğrulama, model/429 yedeği, önbellek, salt-okuma araç döngüsü ve Türkçe hata yanıtları), güvenlik başlıkları/CSP hash'leri, IP/TRUST_PROXY ve aynı-kaynak denetimi, hız sınırlayıcı, atomik JSON yazımı, `test/fixtures/` altındaki deterministik ayrıştırma fikstürleri, PWA manifest/ikon bütünlüğü, service worker önbellek/API dışlama politikası, tema başlangıç mantığı, açık tema/odak/hareket azaltma CSS kuralları ve erişilebilir modal davranışı sınanır). Aynı kontroller `.github/workflows/ci.yml` içinde Node 20/22/24 için bağımlılıksız çalışır.
 
 ## Güvenlik, arşiv ve dışa aktarma hijyeni
 

@@ -17,19 +17,9 @@ function hlValue(it, label) {
   return h ? h.value : '—';
 }
 
-function ringSvg(pct, cls = '') {
-  const r = 30;
-  const c = 2 * Math.PI * r;
+function matchScoreHtml(pct, cls = '') {
   const val = Math.max(0, Math.min(100, Number(pct) || 0));
-  const off = c * (1 - val / 100);
-  return `<div class="match-ring ${cls}" title="Kriterlerine uyum puanı: %${val}">
-    <svg viewBox="0 0 70 70" aria-hidden="true">
-      <defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d4ff5c"/><stop offset="1" stop-color="#4fe3c1"/></linearGradient></defs>
-      <circle class="ring-bg" cx="35" cy="35" r="${r}"/>
-      <circle class="ring-val" cx="35" cy="35" r="${r}" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}"/>
-    </svg>
-    <div class="ring-text"><b>${val}</b><span>uyum</span></div>
-  </div>`;
+  return `<div class="match-score ${cls}" title="Kriterlerine uyum puanı: %${val}"><span>Uyum</span><b>%${val}</b></div>`;
 }
 
 function isCompared(id) {
@@ -87,7 +77,7 @@ function renderWinner(it) {
             <div class="winner-brand">${esc(brandLine)}</div>
             <h2 class="winner-name"><a href="${esc(pageLink(it))}">${esc(it.name)}</a></h2>
           </div>
-          ${ringSvg(it.match)}
+          ${matchScoreHtml(it.match)}
         </div>
         <div class="price-row">
           <span class="price">${tl(it.price?.bestPrice)}</span>
@@ -118,7 +108,7 @@ function renderRunner(it) {
   return `<article class="runner-card" data-id="${esc(it.id)}">
     <div class="runner-head">
       <span class="rank-pill">#${it.rank}. sıra</span>
-      ${ringSvg(it.match, 'xs')}
+      ${matchScoreHtml(it.match, 'xs')}
     </div>
     <div class="runner-body">
       <div class="runner-media">${imgHtml(it.image, it.name) || `<div class="placeholder">${icon('display')}</div>`}</div>
@@ -347,7 +337,7 @@ function compareTableHtml(list) {
   const head = `<thead><tr><th>Karşılaştırma<span style="display:block;font-weight:500;color:var(--dim);font-size:.72rem;margin-top:2px">Bütçe: ${esc(budgetTxt)}</span></th>${list
     .map(
       (it) =>
-        `<th><div class="cmp-prod"><span class="cmp-thumb">${imgHtml(it.image, it.name) || ''}</span><div><span class="cmp-rank">${it.rank === 1 ? '🏆 En iyi eşleşme' : `#${it.rank}. sıra`}</span><b>${esc(it.name)}</b><small>${esc(it.makerName)}${it.announced ? ` · ${esc(it.announced)}` : ''}</small></div></div></th>`
+        `<th><div class="cmp-prod"><span class="cmp-thumb">${imgHtml(it.image, it.name) || ''}</span><div><span class="cmp-rank">${it.rank === 1 ? `${icon('trophy')} En iyi eşleşme` : `#${it.rank}. sıra`}</span><b>${esc(it.name)}</b><small>${esc(it.makerName)}${it.announced ? ` · ${esc(it.announced)}` : ''}</small></div></div></th>`
     )
     .join('')}</tr></thead>`;
 

@@ -83,7 +83,7 @@
     chatAvailable: false,
   };
 
-  const CHAT_WELCOME = 'Merhaba! Telefon modelleri, teknik özellikler, fiyatlar, karşılaştırmalar, marka tarihi ve anket sonuçları hakkında sorabilirsin. Örneğin: “40 bin lira altında kamerası iyi bir telefon önerir misin?”';
+  const CHAT_WELCOME = 'Merhaba! Telefon modelleri, teknik özellikler, fiyatlar, karşılaştırmalar, marka tarihi ve anket sonuçları hakkında sorabilirsin.';
 
   /* ------------------------------ başlatma ------------------------------ */
   async function init() {
@@ -318,7 +318,7 @@
       item.offerCount ? `data-offer-count="${esc(item.offerCount)}"` : '',
     ].filter(Boolean).join(' ');
     if (variant === 'icon') {
-      return `<button type="button" class="icon-btn btn-watch" ${attrs} title="İzlemeye ekle" aria-label="${esc(item.name || 'Telefon')} — İzlemeye ekle" aria-pressed="false">${icon('watch')}</button>`;
+      return `<button type="button" class="icon-btn btn-watch" ${attrs} title="İzlemeye ekle" aria-label="${esc(item.name || 'Telefon')} · İzlemeye ekle" aria-pressed="false">${icon('watch')}</button>`;
     }
     return `<button type="button" class="btn-ghost btn-sm btn-watch" ${attrs} aria-pressed="false">${icon('watch')} <span data-watch-label>İzlemeye Ekle</span></button>`;
   }
@@ -467,7 +467,7 @@
       const shareEl = e.target.closest('[data-action="model-share"]');
       if (shareEl) {
         shareModelLink(shareEl.dataset.shareUrl || location.href,
-          shareEl.dataset.shareTitle ? `${shareEl.dataset.shareTitle} — En İyi Tel` : document.title, shareEl);
+          shareEl.dataset.shareTitle ? `${shareEl.dataset.shareTitle} · En İyi Tel` : document.title, shareEl);
       }
     });
   }
@@ -615,7 +615,7 @@
 
   const POLL_ICONS = {
     genel: 'star', efsane: 'star', kamera: 'camera', performans: 'chip', pil: 'battery',
-    katlanabilir: 'display', 'fiyat-performans': 'tag', tasarim: 'spark', marka: 'star', duello: 'trophy',
+    katlanabilir: 'display', 'fiyat-performans': 'tag', tasarim: 'star', marka: 'star', duello: 'trophy',
   };
   const searchKey = (s) => normalize(s)
     .replace(/\biii\b/g, '3').replace(/\bii\b/g, '2')
@@ -1246,16 +1246,6 @@
         e.preventDefault();
         sendChatMessage(input.value);
       }
-    });
-    $('#ai-chat-examples')?.addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-ai-prompt]');
-      if (!btn) return;
-      const prompt = btn.dataset.aiPrompt || '';
-      if (input) {
-        input.value = prompt;
-        input.focus();
-      }
-      sendChatMessage(prompt);
     });
     $('#ai-chat-reset')?.addEventListener('click', () => {
       if (state.chat.busy) return;

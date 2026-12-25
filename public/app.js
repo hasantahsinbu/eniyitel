@@ -59,7 +59,7 @@ function bindGlobalEvents() {
     else if (action === 'ai-detail') requestDetailExplain(id, actionEl);
     else if (action === 'share-phone') {
       const url = actionEl.dataset.shareUrl || location.href;
-      const title = actionEl.dataset.shareTitle ? `${actionEl.dataset.shareTitle} — En İyi Tel` : document.title;
+      const title = actionEl.dataset.shareTitle ? `${actionEl.dataset.shareTitle} · En İyi Tel` : document.title;
       shareLink({ url, title, button: actionEl });
     }
   });

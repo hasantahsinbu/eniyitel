@@ -34,7 +34,7 @@ export function renderCriteriaBar(c) {
   const ask = $('#ask-assistant-btn');
   if (ask) {
     const query = buildResultsQuery(c) + (c.profileName ? `&profileName=${encodeURIComponent(c.profileName)}` : '');
-    ask.href = `modeller.html?${query}#asistan`;
+    ask.href = `/asistan.html?${query}`;
   }
   if (c.foldable) {
     $$('#site-nav a').forEach((a) => {
@@ -44,7 +44,7 @@ export function renderCriteriaBar(c) {
       else a.removeAttribute('aria-current');
     });
   }
-  document.title = (c.foldable ? 'Katlanabilir Telefon Sonuçları' : 'Sonuçlar') + ' — En İyi Tel';
+  document.title = (c.foldable ? 'Katlanabilir Telefon Sonuçları' : 'Sonuçlar') + ' · En İyi Tel';
 }
 
 export function bindResultsEvents() {

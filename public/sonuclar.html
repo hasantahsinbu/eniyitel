@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Sonuçlar — En İyi Tel</title>
+  <title>Sonuçlar · En İyi Tel</title>
   <meta name="description" content="Bütçene, markana ve ihtiyaçlarına göre internetten canlı taranan telefonların en iyi eşleşmeleri.">
   <meta name="theme-color" content="#070a10">
   <meta name="color-scheme" content="dark light">
@@ -17,7 +17,7 @@
   <script src="/theme-init.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Sora:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Public+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body data-page="results">
@@ -27,7 +27,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/></symbol>
   <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
-  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.9 5.3L19 10l-5.1 1.7L12 17l-1.9-5.3L5 10l5.1-1.7L12 3z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M4.5 5.5h15a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2H11l-4.5 3.5v-3.5h-2a2 2 0 0 1-2-2V7.5a2 2 0 0 1 2-2z"/><path d="M8 10h8M8 13h5"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></symbol>
   <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></symbol>
   <symbol id="i-battery" viewBox="0 0 24 24"><rect x="2" y="7" width="17" height="10" rx="2.5"/><path d="M22 10.5v3"/><path d="M10.5 9l-2 3.5h3L9.5 15.5"/></symbol>
@@ -103,20 +103,15 @@
 <main id="main-content" tabindex="-1" class="results-page">
   <!-- SONUÇ SAYFASI BAŞLIĞI + ARANAN KRİTERLER -->
   <section class="results-hero">
-    <div class="hero-bg" aria-hidden="true">
-      <div class="orb orb-1"></div>
-      <div class="orb orb-2"></div>
-    </div>
     <div class="container">
-      <div class="eyebrow"><span class="dot"></span> İnternetten canlı tarama · GSMArena + Akakçe</div>
-      <h1>Sana en uygun <span class="grad">telefonlar</span></h1>
+      <h1>Arama sonuçları</h1>
       <p class="lead">Seçtiğin kriterlere göre telefonlar internetten taranıyor; teknik özellikler ve güncel Türkiye fiyatları karşılaştırılıp en iyi eşleşmeler sıralanıyor.</p>
       <div class="criteria-bar" aria-label="Arama kriterleri">
         <div class="criteria-chips" id="criteria-chips"></div>
         <div class="criteria-actions">
           <a class="btn-primary btn-sm" id="edit-search-btn" href="index.html#bul"><svg class="ic"><use href="#i-search"/></svg> Aramayı Değiştir</a>
           <a class="btn-ghost btn-sm" id="new-search-btn" href="index.html#bul"><svg class="ic"><use href="#i-refresh"/></svg> Yeni Arama</a>
-          <a class="btn-ghost btn-sm" id="ask-assistant-btn" href="modeller.html#asistan"><svg class="ic"><use href="#i-spark"/></svg> Asistana Sor</a>
+          <a class="btn-ghost btn-sm" id="ask-assistant-btn" href="/asistan.html"><svg class="ic"><use href="#i-spark"/></svg> Asistana Sor</a>
         </div>
       </div>
       <div class="source-health" id="source-health" aria-live="polite"></div>
@@ -135,7 +130,6 @@
             <svg class="ic radar-icon"><use href="#i-display"/></svg>
           </div>
           <div class="scan-head">
-            <div class="eyebrow small">İnternetten canlı tarama</div>
             <h2 id="scan-title">Telefonlar taranıyor…</h2>
             <p id="scan-message">Bağlanıyor…</p>
             <div class="progress"><div class="progress-bar" id="scan-bar"></div></div>
@@ -254,7 +248,7 @@
       <span class="logo-mark"><svg class="ic ic-fill"><use href="#i-logo"/></svg></span>
       <span class="logo-text">En İyi <b>Tel</b></span>
     </div>
-    <p>Bütçene, markana ve ihtiyacına göre telefon seçmeni kolaylaştıran bağımsız bir karşılaştırma aracı.</p>
+    <p>Bütçene, markana ve ihtiyacına göre telefon seçmeni kolaylaştıran bir karşılaştırma aracı.</p>
     <span class="footer-meta">GSMArena + Akakçe canlı verisi · <span id="footer-year"></span></span>
   </div>
 </footer>
