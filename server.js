@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import zlib from 'node:zlib';
+import crypto from 'node:crypto';
 import { PORT, HOST, PUBLIC_DIR, BRANDS, POPULAR_BRAND_COUNT, SITE_URL, MAX_LIVE_ENRICH } from './lib/config.js';
 import { PRIORITIES, PROFILES } from './lib/scoring.js';
 import { parseCriteria, recommend, getPhoneDetail, stopRecommendSession, getScanSessionStats } from './lib/pipeline.js';
@@ -41,6 +43,8 @@ const MIME = {
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.woff2': 'font/woff2',
 };
+
+const PHONE_ID_RE = /^\d{1,12}$/;
 
 const BUDGET_PRESETS = [
   { key: 'any', label: 'Fark etmez', min: null, max: null },
@@ -122,38 +126,101 @@ function rejectUnsafePost(req, res) {
   return false;
 }
 
+const COMPRESS_MIN_BYTES = 1024;
+const COMPRESSIBLE_EXT = new Set(['.html', '.css', '.js', '.mjs', '.json', '.svg', '.txt', '.webmanifest', '.xml']);
+
+/** Accept-Encoding başlığından desteklenen en iyi sıkıştırmayı seçer (q=0 yok sayılır). */
+function negotiateEncoding(header) {
+  const parts = String(header || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
+  const accepts = (name) => {
+    for (const part of parts) {
+      const [rawEnc, ...params] = part.split(';');
+      if (rawEnc.trim() !== name) continue;
+      const qParam = params.map((p) => p.trim()).find((p) => p.startsWith('q='));
+      if (qParam && Number(qParam.slice(2)) === 0) return false;
+      return true;
+    }
+    return false;
+  };
+  if (accepts('br')) return 'br';
+  if (accepts('gzip')) return 'gzip';
+  return '';
+}
+
+function compressBuffer(buf, encoding) {
+  if (encoding === 'br') {
+    return zlib.brotliCompressSync(buf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } });
+  }
+  return zlib.gzipSync(buf, { level: 6 });
+}
+
+// Sıkıştırılmış statik dosya ve JSON yanıtlarını sınırlı bellekte önbelleğe al;
+// aynı içerik tekrar tekrar sıkıştırılmasın (CPU ve gecikme tasarrufu).
+const staticCompressedCache = new Map();
+const jsonCompressedCache = new Map();
+const COMPRESS_CACHE_MAX = 120;
+
+function cacheSetBounded(cache, key, value) {
+  if (cache.has(key)) cache.delete(key);
+  cache.set(key, value);
+  while (cache.size > COMPRESS_CACHE_MAX) {
+    const oldest = cache.keys().next().value;
+    if (oldest == null) break;
+    cache.delete(oldest);
+  }
+}
+
+function maybeCompress(req, res, buf) {
+  if (buf.length < COMPRESS_MIN_BYTES) return { body: buf, encoding: '' };
+  const encoding = negotiateEncoding(req?.headers?.['accept-encoding']);
+  if (!encoding) return { body: buf, encoding: '' };
+  const hash = crypto.createHash('sha1').update(buf).digest('base64');
+  const cacheKey = `${encoding}:${hash}`;
+  let body = jsonCompressedCache.get(cacheKey);
+  if (!body) {
+    body = compressBuffer(buf, encoding);
+    cacheSetBounded(jsonCompressedCache, cacheKey, body);
+  }
+  return { body, encoding };
+}
+
 function sendHtml(req, res, status, html, extraHeaders = {}) {
   const hashes = extractInlineScriptHashes(html);
   if (hashes.length) res.setHeader('Content-Security-Policy', buildCsp({ scriptHashes: hashes }));
-  const buf = Buffer.from(html, 'utf8');
+  const { body, encoding } = maybeCompress(req, res, Buffer.from(html, 'utf8'));
   res.writeHead(status, {
     'Content-Type': 'text/html; charset=utf-8',
-    'Content-Length': buf.length,
+    'Content-Length': body.length,
+    ...(encoding ? { 'Content-Encoding': encoding, Vary: 'Accept-Encoding' } : {}),
     'X-Content-Type-Options': 'nosniff',
     ...extraHeaders,
   });
   if (req.method === 'HEAD') { res.end(); return; }
-  res.end(buf);
+  res.end(body);
 }
 
 function sendText(req, res, status, contentType, body, cacheControl = 'no-cache') {
-  const buf = Buffer.from(body, 'utf8');
+  const compressed = maybeCompress(req, res, Buffer.from(body, 'utf8'));
   res.writeHead(status, {
     'Content-Type': contentType,
-    'Content-Length': buf.length,
+    'Content-Length': compressed.body.length,
+    ...(compressed.encoding ? { 'Content-Encoding': compressed.encoding, Vary: 'Accept-Encoding' } : {}),
     'Cache-Control': cacheControl,
     'X-Content-Type-Options': 'nosniff',
   });
   if (req.method === 'HEAD') { res.end(); return; }
-  res.end(buf);
+  res.end(compressed.body);
 }
 
-function json(res, status, data) {
-  const body = JSON.stringify(data);
+function json(res, status, data, extraHeaders = {}) {
+  const raw = Buffer.from(JSON.stringify(data), 'utf8');
+  const { body, encoding } = maybeCompress(res.req, res, raw);
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
-    'Content-Length': Buffer.byteLength(body),
+    'Content-Length': body.length,
+    ...(encoding ? { 'Content-Encoding': encoding, Vary: 'Accept-Encoding' } : {}),
+    ...extraHeaders,
   });
   res.end(body);
 }
@@ -208,6 +275,29 @@ async function serveStatic(req, res, pathname) {
         : 'public, max-age=3600',
   };
   if (isServiceWorker) headers['Service-Worker-Allowed'] = '/';
+  const encoding = stat.size >= COMPRESS_MIN_BYTES && COMPRESSIBLE_EXT.has(ext) && !isServiceWorker
+    ? negotiateEncoding(req.headers['accept-encoding'])
+    : '';
+  if (encoding) {
+    const cacheKey = `${file}|${stat.mtimeMs}|${stat.size}|${encoding}`;
+    let body = staticCompressedCache.get(cacheKey);
+    if (!body) {
+      try {
+        body = compressBuffer(await fsp.readFile(file), encoding);
+      } catch {
+        sendText(req, res, 500, 'text/plain; charset=utf-8', '500 · Dosya okunamadı');
+        return;
+      }
+      cacheSetBounded(staticCompressedCache, cacheKey, body);
+    }
+    headers['Content-Encoding'] = encoding;
+    headers.Vary = 'Accept-Encoding';
+    headers['Content-Length'] = body.length;
+    res.writeHead(200, headers);
+    if (req.method === 'HEAD') { res.end(); return; }
+    res.end(body);
+    return;
+  }
   res.writeHead(200, headers);
   if (req.method === 'HEAD') { res.end(); return; }
   fs.createReadStream(file).pipe(res);
@@ -243,7 +333,7 @@ async function handleRecommend(req, res, url) {
   try {
     const options = { shouldCancel: () => closed };
     if (params.live != null && params.live !== '') {
-      const live = parseBoundedNumber(params.live, 0, LIVE_HARD_CAP);
+      const live = parseBoundedNumber(params.live, 1, LIVE_HARD_CAP);
       if (live != null) options.maxLive = live;
     }
     if (params.sessionId) options.sessionId = params.sessionId;
@@ -264,16 +354,34 @@ function readJsonBody(req, limit = 16 * 1024) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
-    req.on('data', (chunk) => {
+    let settled = false;
+
+    const cleanup = () => {
+      req.removeListener('data', onData);
+      req.removeListener('end', onEnd);
+      req.removeListener('error', onError);
+    };
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      // Gövdeyi hemen yok etmek yerine kalan baytları boşaltıp 413 yanıtının
+      // istemciye ulaşmasını sağla (aksi halde bağlantı sıfırlanır).
+      if (!req.readableEnded) req.resume();
+      reject(err);
+    };
+    const onData = (chunk) => {
       size += chunk.length;
       if (size > limit) {
-        reject(Object.assign(new Error('too_large'), { status: 413 }));
-        req.destroy();
+        fail(Object.assign(new Error('too_large'), { status: 413 }));
         return;
       }
       chunks.push(chunk);
-    });
-    req.on('end', () => {
+    };
+    const onEnd = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       if (!chunks.length) { resolve({}); return; }
       try {
         const data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -281,8 +389,16 @@ function readJsonBody(req, limit = 16 * 1024) {
       } catch {
         reject(Object.assign(new Error('invalid_json'), { status: 400 }));
       }
-    });
-    req.on('error', reject);
+    };
+    const onError = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+    req.on('data', onData);
+    req.on('end', onEnd);
+    req.on('error', onError);
   });
 }
 
@@ -301,8 +417,8 @@ async function handleRequest(req, res) {
     if (!enforceRateLimit(req, res, apiRateLimiter, 'api:', { max: settings.apiPerMin },
       'Çok fazla istek gönderildi. Biraz bekleyip tekrar dene.')) return;
     if (req.method === 'GET' || req.method === 'HEAD') {
+      // /api/phone/:id için ağır kota, kimlik doğrulandıktan sonra ilgili rotada uygulanır.
       const heavy = pathname === '/api/recommend' ||
-        pathname.startsWith('/api/phone/') ||
         (pathname === '/api/models' && url.searchParams.get('refresh') === '1');
       if (heavy && !enforceRateLimit(req, res, heavyRateLimiter, 'heavy:', { max: settings.heavyPer10Min },
         'Çok fazla canlı arama veya güncelleme isteği gönderildi. Biraz bekleyip tekrar dene.')) return;
@@ -311,18 +427,13 @@ async function handleRequest(req, res) {
 
   // Yapay zekâ uçları: tarayıcıdan gelen istekler sunucudaki OpenRouter istemcisine gider
   const aiMatch = /^\/api\/ai\/(parse|explain|chat\/stream|chat)$/.exec(pathname);
+  if (aiMatch && req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    json(res, 405, { error: 'Yalnızca POST destekleniyor', code: 'method_not_allowed' });
+    return;
+  }
   if (req.method === 'POST' && aiMatch) {
     if (rejectUnsafePost(req, res)) return;
-    const ip = getClientIp(req);
-    const rate = checkRateLimit('ai:' + ip);
-    if (!rate.ok) {
-      sendRateLimited(res, rate,
-        'Çok fazla yapay zekâ isteği gönderildi. Biraz bekleyip tekrar dene; normal arama her zaman kullanılabilir.',
-        { fallback: true });
-      return;
-    }
-    res.setHeader('X-RateLimit-Limit', String(rate.limit));
-    res.setHeader('X-RateLimit-Remaining', String(rate.remaining));
     const action = aiMatch[1];
     let body;
     try {
@@ -334,6 +445,29 @@ async function handleRequest(req, res) {
         fallback: true,
       });
       return;
+    }
+    // Gövde doğrulamasından sonra AI kotası tüketilir; boş/geçersiz istekler kota düşmez.
+    const validInput = (() => {
+      if (action === 'parse') {
+        const q = String(body.query ?? '').replace(/\s+/g, ' ').trim();
+        return q.length > 0 && q.length <= 500;
+      }
+      if (action === 'explain') {
+        return (Array.isArray(body.phones) && body.phones.length > 0) || Boolean(body.phoneId);
+      }
+      return Array.isArray(body.messages) && body.messages.some((m) => m && m.role === 'user' && String(m.content ?? '').trim());
+    })();
+    if (validInput) {
+      const ip = getClientIp(req);
+      const rate = checkRateLimit('ai:' + ip);
+      if (!rate.ok) {
+        sendRateLimited(res, rate,
+          'Çok fazla yapay zekâ isteği gönderildi. Biraz bekleyip tekrar dene; normal arama her zaman kullanılabilir.',
+          { fallback: true });
+        return;
+      }
+      res.setHeader('X-RateLimit-Limit', String(rate.limit));
+      res.setHeader('X-RateLimit-Remaining', String(rate.remaining));
     }
     if (action === 'chat/stream') {
       if (!getAiStatus().enabled) {
@@ -424,9 +558,9 @@ async function handleRequest(req, res) {
     try {
       const body = await readJsonBody(req);
       const optionId = String(body.optionId || '');
-      const previousOptionId = body.previousOptionId ? String(body.previousOptionId) : null;
       if (!optionId) { json(res, 400, { error: 'optionId gerekli' }); return; }
-      const result = await castVote(voteMatch[1], optionId, previousOptionId);
+      // Önceki oy istemciden değil, sunucunun oy veren kaydından belirlenir.
+      const result = await castVote(voteMatch[1], optionId, { voterId: getClientIp(req) });
       if (!result.ok) {
         json(res, result.error === 'not_found' ? 404 : 400, {
           error: result.error === 'not_found' ? 'Anket bulunamadı' : 'Geçersiz seçenek',
@@ -486,7 +620,11 @@ async function handleRequest(req, res) {
   }
 
   if (pathname === '/api/ai/status') {
-    json(res, 200, { ...getAiStatus(), fallback: 'normal' });
+    const aiStatus = getAiStatus();
+    json(res, 200, {
+      ...aiStatus,
+      fallback: aiStatus.fallbackProviders.length ? aiStatus.fallbackProviders.join(',') : 'normal',
+    });
     return;
   }
 
@@ -527,8 +665,8 @@ async function handleRequest(req, res) {
       const ids = [...new Set(
         String(url.searchParams.get('ids') || '')
           .split(',')
-          .map((x) => x.replace(/[^\d]/g, ''))
-          .filter(Boolean),
+          .map((x) => x.trim())
+          .filter((x) => PHONE_ID_RE.test(x)),
       )].slice(0, 30);
       const items = [];
       const missing = [];
@@ -555,8 +693,13 @@ async function handleRequest(req, res) {
   }
 
   if (pathname.startsWith('/api/phone/')) {
-    const id = pathname.slice('/api/phone/'.length).replace(/[^\d]/g, '');
-    if (!id) { json(res, 400, { error: 'Geçersiz telefon kimliği' }); return; }
+    const id = pathname.slice('/api/phone/'.length);
+    if (!PHONE_ID_RE.test(id)) {
+      json(res, 400, { error: 'Geçersiz telefon kimliği', code: 'invalid_phone_id' });
+      return;
+    }
+    if (!enforceRateLimit(req, res, heavyRateLimiter, 'heavy:', { max: settings.heavyPer10Min },
+      'Çok fazla canlı arama veya güncelleme isteği gönderildi. Biraz bekleyip tekrar dene.')) return;
     try {
       const detail = await getPhoneDetail(id);
       if (!detail) { json(res, 404, { error: 'Telefon bulunamadı' }); return; }

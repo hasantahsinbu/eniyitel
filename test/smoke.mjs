@@ -80,7 +80,8 @@ async function loadClientData(scriptFile, jsonFile, rootKey) {
 }
 
 const AI_ENV_KEYS = [
-  'OPENROUTER_API_KEY', 'OPENROUTER_KEY', 'OPENROUTER_MODELS', 'OPENROUTER_MODEL',
+  'OPENROUTER_API_KEY', 'OPENROUTER_KEY', 'OPENROUTER_MODELS', 'OPENROUTER_MODEL', 'OPENROUTER_API_URL',
+  'TOKENHARBOR_API_KEY', 'TOKENHARBOR_KEY', 'TOKENHARBOR_MODELS', 'TOKENHARBOR_MODEL', 'TOKENHARBOR_BASE_URL', 'TOKENHARBOR_API_URL',
   'AI_ENABLED', 'AI_RETRY_DELAY_MS', 'AI_TOTAL_TIMEOUT_MS', 'AI_REQUEST_TIMEOUT_MS',
   'AI_USAGE_DISABLED', 'AI_RATE_LIMIT_PER_10MIN', 'AI_PARSE_CACHE_MINUTES', 'AI_EXPLAIN_CACHE_HOURS',
 ];
@@ -104,6 +105,13 @@ function setAiTestEnv(overrides = {}) {
   process.env.AI_RATE_LIMIT_PER_10MIN = '30';
   delete process.env.OPENROUTER_KEY;
   delete process.env.OPENROUTER_MODEL;
+  delete process.env.OPENROUTER_API_URL;
+  delete process.env.TOKENHARBOR_API_KEY;
+  delete process.env.TOKENHARBOR_KEY;
+  delete process.env.TOKENHARBOR_MODELS;
+  delete process.env.TOKENHARBOR_MODEL;
+  delete process.env.TOKENHARBOR_BASE_URL;
+  delete process.env.TOKENHARBOR_API_URL;
   Object.assign(process.env, overrides);
 }
 const mockJsonResponse = (status, data) => ({
@@ -154,6 +162,7 @@ test('.env.example kodda kullanılan tüm ortam değişkenlerini listeler', () =
   const keys = new Set([...ex.matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map((m) => m[1]));
   const expected = [
     'OPENROUTER_API_KEY', 'OPENROUTER_KEY', 'OPENROUTER_MODELS', 'OPENROUTER_MODEL', 'OPENROUTER_SITE_URL',
+    'TOKENHARBOR_API_KEY', 'TOKENHARBOR_KEY', 'TOKENHARBOR_MODELS', 'TOKENHARBOR_MODEL', 'TOKENHARBOR_BASE_URL',
     'AI_ENABLED', 'AI_REQUEST_TIMEOUT_MS', 'AI_TOTAL_TIMEOUT_MS', 'AI_RETRY_DELAY_MS',
     'AI_PARSE_CACHE_MINUTES', 'AI_EXPLAIN_CACHE_HOURS', 'AI_RATE_LIMIT_PER_10MIN',
     'AI_USAGE_DISABLED', 'AI_USAGE_FILE', 'PORT', 'HOST', 'DATA_DIR',
@@ -1129,16 +1138,30 @@ test('AI JSON ayrıştırma ve kriter doğrulama güvenli çalışır', () => {
 test('AI durumu anahtar/yapılandırmaya göre açılıp kapanır', () => {
   const snap = snapshotAiEnv();
   try {
-    process.env.OPENROUTER_API_KEY = '';
-    delete process.env.OPENROUTER_KEY;
-    process.env.AI_ENABLED = '1';
+    setAiTestEnv({ OPENROUTER_API_KEY: '' });
     assert.equal(getAiStatus().enabled, false);
     setAiTestEnv({ OPENROUTER_MODELS: 'a:free, b:free, a:free' });
     const cfg = getAiConfig();
     assert.equal(cfg.enabled, true);
     assert.deepEqual(cfg.models, ['a:free', 'b:free']);
     assert.equal(getAiStatus().model, 'a:free');
-    setAiTestEnv({ AI_ENABLED: '0' });
+    assert.equal(getAiStatus().provider, 'openrouter');
+    assert.deepEqual(getAiStatus().fallbackProviders, []);
+    setAiTestEnv({
+      TOKENHARBOR_API_KEY: 'test-th-key',
+      TOKENHARBOR_MODELS: 'th-a:free, th-b:free',
+    });
+    const both = getAiStatus();
+    assert.equal(both.provider, 'openrouter');
+    assert.deepEqual(both.providers.map((p) => p.id), ['openrouter', 'tokenharbor']);
+    assert.deepEqual(both.fallbackProviders, ['tokenharbor']);
+    assert.deepEqual(both.providers[1].models, ['th-a:free', 'th-b:free']);
+    process.env.OPENROUTER_API_KEY = '';
+    const onlyTh = getAiStatus();
+    assert.equal(onlyTh.enabled, true);
+    assert.equal(onlyTh.provider, 'tokenharbor');
+    assert.equal(onlyTh.model, 'th-a:free');
+    setAiTestEnv({ AI_ENABLED: '0', TOKENHARBOR_API_KEY: 'test-th-key' });
     assert.equal(getAiStatus().enabled, false);
   } finally {
     restoreAiEnv(snap);
@@ -1463,6 +1486,129 @@ await testAsync('AI ağ hatası/erişim hatası kullanıcıya Türkçe ve yedekl
 });
 
 
+await testAsync('AI sağlayıcı yedeği: OpenRouter hata verince Token Harbor tüm özelliklerde devreye girer', async () => {
+  const snap = snapshotAiEnv();
+  const originalFetch = globalThis.fetch;
+  try {
+    setAiTestEnv({
+      OPENROUTER_API_KEY: 'or-key',
+      OPENROUTER_MODELS: 'or-model:free',
+      TOKENHARBOR_API_KEY: 'th-key',
+      TOKENHARBOR_MODELS: 'th-model:free',
+      TOKENHARBOR_BASE_URL: 'https://th.test',
+    });
+    resetAiState();
+    const calls = [];
+    globalThis.fetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      calls.push({ url, model: body.model, auth: opts.headers.Authorization, stream: !!body.stream });
+      if (String(url).includes('openrouter.ai')) {
+        return mockJsonResponse(429, { error: { message: 'temporarily rate-limited upstream' } });
+      }
+      assert.equal(url, 'https://th.test/v1/chat/completions');
+      assert.equal(opts.headers.Authorization, 'Bearer th-key');
+      if (body.stream) {
+        return mockStreamResponse([
+          { choices: [{ delta: { content: 'Token Harbor ' } }] },
+          { choices: [{ delta: { content: 'akış yanıtı.' } }] },
+          { usage: { prompt_tokens: 8, completion_tokens: 4 } },
+          '[DONE]',
+        ]);
+      }
+      const system = String(body.messages?.[0]?.content || '');
+      if (system.includes('arama asistanısın')) {
+        return mockJsonResponse(200, chatCompletion({
+          content: '{"min":null,"max":45000,"brands":["samsung"],"foldable":false,"profile":null,"weights":null,"interpretation":"45.000 ₺ altı Samsung.","confidence":0.9}',
+        }));
+      }
+      if (system.includes('yorumcususun')) {
+        return mockJsonResponse(200, chatCompletion({
+          content: JSON.stringify({ summaries: [{ id: '101', summary: 'Token Harbor yorumu.', pros: ['güçlü'], cons: [] }] }),
+        }));
+      }
+      return mockJsonResponse(200, chatCompletion({ content: 'Token Harbor sohbet yanıtı.' }));
+    };
+
+    const parsed = await parseQueryWithAi('45 bin altı Samsung');
+    assert.equal(parsed.provider, 'tokenharbor');
+    assert.equal(parsed.model, 'th-model:free');
+    assert.equal(parsed.criteria.max, 45000);
+    assert.equal(calls[0].url, 'https://openrouter.ai/api/v1/chat/completions');
+    assert.ok(calls.some((c) => c.url === 'https://th.test/v1/chat/completions' && c.model === 'th-model:free'));
+
+    const explained = await explainPhones({ phones: [{ id: '101', name: 'Test Telefonu' }], criteria: { max: 40000 } });
+    assert.equal(explained.provider, 'tokenharbor');
+    assert.equal(explained.model, 'th-model:free');
+    assert.equal(explained.summaries[0].id, '101');
+
+    const chatted = await chatWithAi({ messages: [{ role: 'user', content: 'Merhaba' }] });
+    assert.equal(chatted.provider, 'tokenharbor');
+    assert.equal(chatted.model, 'th-model:free');
+    assert.equal(chatted.answer, 'Token Harbor sohbet yanıtı.');
+
+    const events = [];
+    const streamed = await streamChatWithAi({ messages: [{ role: 'user', content: 'Merhaba' }] }, (ev) => events.push(ev));
+    assert.equal(streamed.provider, 'tokenharbor');
+    assert.equal(streamed.model, 'th-model:free');
+    assert.equal(streamed.answer, 'Token Harbor akış yanıtı.');
+    assert.ok(events.some((e) => e.type === 'done' && e.result.provider === 'tokenharbor'));
+    const thCalls = calls.filter((c) => c.url === 'https://th.test/v1/chat/completions');
+    assert.equal(thCalls.length, 4, 'parse + explain + chat + akış Token Harbor üzerinden tamamlanmalı');
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetAiState();
+    restoreAiEnv(snap);
+  }
+});
+
+await testAsync('AI akışında OpenRouter yarım yanıt verip hata verirse reset yayınlanıp Token Harbor yedeğine geçilir', async () => {
+  const snap = snapshotAiEnv();
+  const originalFetch = globalThis.fetch;
+  try {
+    setAiTestEnv({
+      OPENROUTER_API_KEY: 'or-key',
+      OPENROUTER_MODELS: 'or-stream:free',
+      TOKENHARBOR_API_KEY: 'th-key',
+      TOKENHARBOR_MODELS: 'th-stream:free',
+      TOKENHARBOR_BASE_URL: 'https://th.test',
+    });
+    resetAiState();
+    const seen = [];
+    globalThis.fetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      seen.push({ url, model: body.model, auth: opts.headers.Authorization });
+      if (String(url).includes('openrouter.ai')) {
+        return mockStreamResponse([
+          { choices: [{ delta: { content: 'Yarım yanıt' } }] },
+          { error: { code: 429, message: 'rate limited' } },
+          '[DONE]',
+        ]);
+      }
+      assert.equal(url, 'https://th.test/v1/chat/completions');
+      assert.equal(opts.headers.Authorization, 'Bearer th-key');
+      return mockStreamResponse([
+        { choices: [{ delta: { content: 'Tam yanıt' } }] },
+        '[DONE]',
+      ]);
+    };
+    const events = [];
+    const result = await streamChatWithAi({ messages: [{ role: 'user', content: 'Selam' }] }, (ev) => events.push(ev));
+    assert.equal(result.provider, 'tokenharbor');
+    assert.equal(result.model, 'th-stream:free');
+    assert.equal(result.answer, 'Tam yanıt');
+    assert.ok(events.some((e) => e.type === 'delta' && e.text === 'Yarım yanıt'));
+    assert.ok(events.some((e) => e.type === 'reset'));
+    assert.ok(events.some((e) => e.type === 'delta' && e.text === 'Tam yanıt'));
+    assert.equal(seen[0].url, 'https://openrouter.ai/api/v1/chat/completions');
+    assert.equal(seen[1].url, 'https://th.test/v1/chat/completions');
+    assert.equal(seen[1].model, 'th-stream:free');
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetAiState();
+    restoreAiEnv(snap);
+  }
+});
+
 console.log('\nFiyat geçmişi & izleme listesi');
 
 test('fiyat geçmişi normalizasyonu geçersizleri atar, sıralar, tekilleştirir ve sınırlar', () => {
@@ -1682,10 +1828,13 @@ test('izleme listesi yardımcıları localStorage ekle/çıkar/güncelle/sınır
     assert.ok(activeBtn.includes('data-action="watch"'));
     assert.ok(activeBtn.includes('aria-pressed="true"'));
     assert.ok(activeBtn.includes('İzlemede'));
+    assert.ok(activeBtn.includes('aria-label="İzlemede · Telefon 0 · İzleme listesinden çıkar"'), 'görünen etiket erişilebilir adda olmalı');
     assert.ok(activeBtn.includes('data-id="1000"'));
     const passiveBtn = Watch.buildWatchButton({ id: '555', name: 'Yeni' }, { variant: 'icon' });
     assert.ok(passiveBtn.includes('icon-btn btn-watch'));
     assert.ok(passiveBtn.includes('aria-pressed="false"'));
+    const passiveTextBtn = Watch.buildWatchButton({ id: '556', name: 'Yeni 2' }, { variant: 'mini' });
+    assert.ok(passiveTextBtn.includes('aria-label="İzlemeye Ekle · Yeni 2 · İzlemeye ekle"'));
     assert.equal(Watch.buildWatchButton({ id: '' }), '');
   } finally {
     if (prev) Object.defineProperty(globalThis, 'localStorage', prev);
@@ -2260,6 +2409,37 @@ test('modal betiği odak tuzağı, ilk odak, Escape ve odak geri vermeyi uygular
   for (const token of ['initThemeToggle', 'registerServiceWorker', 'eniyitel:themechange', "navigator.serviceWorker.register('/sw.js'", 'initSkipLink']) {
     assert.ok(menu.includes(token), `menu.js eksik: ${token}`);
   }
+});
+
+test('sonuç raporu düzeltmeleri kaynakta korunuyor (413, sıkıştırma, kota, anket, SW, AI)', () => {
+  const serverSrc = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  for (const token of [
+    'negotiateEncoding', "'Content-Encoding'", 'COMPRESS_MIN_BYTES', 'brotliCompressSync', 'gzipSync', 'staticCompressedCache', 'jsonCompressedCache',
+    'PHONE_ID_RE', "'Yalnızca POST destekleniyor'", 'if (!req.readableEnded) req.resume();',
+    'voterId: getClientIp(req)', 'parseBoundedNumber(params.live, 1, LIVE_HARD_CAP)',
+  ]) assert.ok(serverSrc.includes(token), `server.js düzeltme eksik: ${token}`);
+  assert.equal(serverSrc.includes('req.destroy();\n        return;'), false, 'gövde limitinde soket hemen yok edilmemeli');
+  const storeSrc = fs.readFileSync(new URL('../lib/store.js', import.meta.url), 'utf8');
+  for (const token of ['STATS_TTL', 'statsCache', 'invalidateStatsCache', 'statsInFlight']) assert.ok(storeSrc.includes(token), `store.js eksik: ${token}`);
+  const pollsSrc = fs.readFileSync(new URL('../lib/polls.js', import.meta.url), 'utf8');
+  for (const token of ['voterVotes', 'previousOptionId = voterKey', 'unchanged: true']) assert.ok(pollsSrc.includes(token), `polls.js eksik: ${token}`);
+  const pipelineSrc = fs.readFileSync(new URL('../lib/pipeline.js', import.meta.url), 'utf8');
+  for (const token of ['export async function getPhoneDetail(id, { live = true } = {})', 'if (session.active) active++', 'Math.max(1, Math.floor(options.maxLive))']) {
+    assert.ok(pipelineSrc.includes(token), `pipeline.js eksik: ${token}`);
+  }
+  const aiToolsSrc = fs.readFileSync(new URL('../lib/ai-tools.js', import.meta.url), 'utf8');
+  assert.equal((aiToolsSrc.match(/getPhoneDetail\(id, \{ live: false \}\)/g) || []).length, 2, 'AI araçları önbellek-only detay kullanmalı');
+  const aiSrc = fs.readFileSync(new URL('../lib/ai.js', import.meta.url), 'utf8');
+  for (const token of ['MAX_CHAT_DETAIL_LOOKUPS', 'toolBudget.detailLookups']) assert.ok(aiSrc.includes(token), `ai.js eksik: ${token}`);
+  const sw = publicFile('sw.js').toString('utf8');
+  for (const token of ['RUNTIME_MAX_ENTRIES', 'trimRuntimeCache', 'putRuntimeCache', 'navigationCacheKey', 'no-store']) {
+    assert.ok(sw.includes(token), `sw.js eksik: ${token}`);
+  }
+  const watchSrc = publicFile('js/watchlist.js').toString('utf8');
+  assert.ok(watchSrc.includes('const ariaLabel = `${visible} · ${clean.name} · ${action}`'));
+  const indexHtml = publicFile('index.html').toString('utf8');
+  assert.equal(indexHtml.includes('ai-search-card hidden'), false, 'AI arama kartı ilk boyamada görünür olmalı (CLS)');
+  assert.ok(indexHtml.includes('display=optional'));
 });
 
 console.log(`\n${passed} test geçti${process.exitCode ? ' — bazı testler başarısız!' : '.'}\n`);

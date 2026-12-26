@@ -14,13 +14,13 @@ PORT=8080 node server.js
 
 Sunucu açılışta yerel ve ağ adreslerini yazar (aynı Wi-Fi'daki telefondan da açabilirsin). Ortam değişkenleri kökteki `.env` dosyasından otomatik okunur (mevcut kabuk değişkenlerini ezmez); tüm değişkenlerin örnekleri `.env.example` içindedir.
 
-### Yapay zekâ (isteğe bağlı, OpenRouter)
+### Yapay zekâ (isteğe bağlı, OpenRouter + Token Harbor yedeği)
 
-Doğal dil araması, sonuç yorumları ve sohbet asistanı **OpenRouter** üzerinden ücretsiz modellerle çalışır. Anahtar yalnızca sunucuda kalır; tarayıcıya hiçbir zaman gönderilmez.
+Doğal dil araması, sonuç yorumları ve sohbet asistanı öncelikle **OpenRouter** üzerinden ücretsiz modellerle çalışır. OpenRouter anahtarı yoksa veya istekler hata/zaman aşımı/429/401 alırsa aynı AI özellikleri otomatik olarak **Token Harbor** sağlayıcısına (OpenAI uyumlu `/v1/chat/completions`) düşer. Anahtarlar yalnızca sunucuda kalır; tarayıcıya hiçbir zaman gönderilmez.
 
 ```bash
 cp .env.example .env
-# .env içine OPENROUTER_API_KEY=... yaz
+# .env içine OPENROUTER_API_KEY=... ve yedek için TOKENHARBOR_API_KEY=... yaz
 ```
 
 | Değişken | Varsayılan | Açıklama |
@@ -30,6 +30,12 @@ cp .env.example .env
 | `OPENROUTER_MODELS` | 5 ücretsiz model | Virgülle ayrılmış model listesi; 429/hatalı yanıtta sıradaki denenir |
 | `OPENROUTER_MODEL` | — | `OPENROUTER_MODELS` boşsa kullanılacak tek model |
 | `OPENROUTER_SITE_URL` | `http://localhost:3000` | OpenRouter istek başlığında kullanılan site adresi |
+| `OPENROUTER_API_URL` | OpenRouter uç noktası | İsteğe bağlı özel OpenRouter chat/completions adresi |
+| `TOKENHARBOR_API_KEY` | — | Token Harbor yedek API anahtarı (`.env` içinde tutulur, repoya eklenmez) |
+| `TOKENHARBOR_KEY` | — | Alternatif/yedek anahtar adı; `TOKENHARBOR_API_KEY` yoksa okunur |
+| `TOKENHARBOR_MODELS` | 4 ücretsiz model | Virgülle ayrılmış Token Harbor model listesi; sırayla denenir |
+| `TOKENHARBOR_MODEL` | — | `TOKENHARBOR_MODELS` boşsa kullanılacak tek model |
+| `TOKENHARBOR_BASE_URL` | `https://tokenharbor.ai` | Token Harbor taban adresi (`/v1/chat/completions` eklenir) |
 | `AI_ENABLED` | `1` | `0` yapınca AI uçları ve arayüzü kapanır; site normal çalışır |
 | `AI_REQUEST_TIMEOUT_MS` | `18000` | Tek AI isteği zaman aşımı (ms) |
 | `AI_TOTAL_TIMEOUT_MS` | `26000` | Toplam AI akışı zaman aşımı (ms) |
@@ -204,7 +210,7 @@ lib/
   foldables.js          Katlanabilir model adı tespiti ve türü (book / flip / tri)
   models.js             2020+ model kataloğu (marka listeleri + telefon kayıtları)
   polls.js              Anket tanımları, oy sayımı ve data/polls.json kalıcılığı (atomik yazım)
-  ai.js                 OpenRouter istemcisi: akış (SSE/NDJSON) + JSON, model/429 yedeği, doğrulama, önbellek, hız sınırı, sohbet bağlamı/ön seçim, atomik kullanım kaydı
+  ai.js                 AI istemcisi: OpenRouter + Token Harbor yedek zinciri, akış (SSE/NDJSON) + JSON, model/429 yedeği, doğrulama, önbellek, hız sınırı, sohbet bağlamı/ön seçim, atomik kullanım kaydı
   ai-tools.js           Asistanın salt-okuma araçları (marka verisini public/data/brands.json'dan okur)
   features.js           Ham özelliklerden sayısal metrikler ve özetler
   scoring.js            Profiller, öncelikler, puanlama, gerekçe/uyarı üretimi

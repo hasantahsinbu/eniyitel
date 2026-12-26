@@ -6,9 +6,10 @@
    ========================================================================== */
 'use strict';
 
-const VERSION = 'v12';
+const VERSION = 'v13';
 const CORE_CACHE = `eniyitel-core-${VERSION}`;
 const RUNTIME_CACHE = `eniyitel-runtime-${VERSION}`;
+const RUNTIME_MAX_ENTRIES = 60;
 const OFFLINE_URL = '/offline.html';
 
 const CORE_ASSETS = [
@@ -77,7 +78,30 @@ self.addEventListener('activate', (event) => {
 });
 
 function isCacheableResponse(response) {
-  return Boolean(response && response.ok && (response.type === 'basic' || response.type === 'default'));
+  if (!response || !response.ok) return false;
+  if (!(response.type === 'basic' || response.type === 'default')) return false;
+  const cacheControl = String(response.headers.get('cache-control') || '');
+  if (/\bno-store\b/i.test(cacheControl)) return false;
+  return true;
+}
+
+async function trimRuntimeCache(max = RUNTIME_MAX_ENTRIES) {
+  const cache = await caches.open(RUNTIME_CACHE);
+  const keys = await cache.keys();
+  if (keys.length <= max) return;
+  await Promise.all(keys.slice(0, keys.length - max).map((key) => cache.delete(key)));
+}
+
+async function putRuntimeCache(key, response) {
+  const cache = await caches.open(RUNTIME_CACHE);
+  await cache.put(key, response);
+  await trimRuntimeCache();
+}
+
+/** Gezinme önbelleği için sorgu parametrelerini at; aynı sayfanın onlarca varyantı birikmesin. */
+function navigationCacheKey(request) {
+  const url = new URL(request.url);
+  return new Request(url.origin + url.pathname, { method: 'GET' });
 }
 
 function offlineFallback() {
@@ -92,9 +116,7 @@ async function handleNavigation(request, event) {
     const fresh = await fetch(request);
     if (isCacheableResponse(fresh)) {
       const copy = fresh.clone();
-      const write = caches.open(RUNTIME_CACHE)
-        .then((cache) => cache.put(request, copy))
-        .catch(() => {});
+      const write = putRuntimeCache(navigationCacheKey(request), copy).catch(() => {});
       if (event && typeof event.waitUntil === 'function') event.waitUntil(write);
       else await write;
     }
@@ -110,8 +132,7 @@ async function handleStatic(request, event) {
   const network = fetch(request)
     .then(async (response) => {
       if (isCacheableResponse(response)) {
-        const cache = await caches.open(RUNTIME_CACHE);
-        await cache.put(request, response.clone());
+        try { await putRuntimeCache(request, response.clone()); } catch { /* önbellek hatası ağı engellemesin */ }
       }
       return response;
     })

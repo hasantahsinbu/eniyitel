@@ -5,7 +5,9 @@
 **Ortam:** Termux / Android, Node `v26.15.0`, çalışan sunucu `http://localhost:3000` (PID 19222, `node server.js`)
 **Kapsam:** Tüm kaynak kodun statik analizi (`server.js`, `lib/*.js`, `public/**/*.js`, `public/*.html`, `public/styles.css`, `scripts/seed.js`, `test/smoke.mjs`, CI), birim testleri, API/CLI testleri, Chrome DevTools ile gerçek tarayıcı testleri, Lighthouse, performans izi, PWA/çevrimdışı kontrolleri, hız sınırı ve eşzamanlılık/yük testleri.
 
-> **Not:** Bu çalışma yalnızca analiz ve testtir. Hiçbir kaynak dosya değiştirilmedi, commit atılmadı. Çalışma ağacındaki mevcut kullanıcı değişiklikleri (`public/index.html`, `public/js/home.js`, `public/katlanabilir.html`, `public/styles.css`, `public/sw.js`) korunarak test edildi. Canlı testler sunucunun kendi önbellek dosyalarını (`data/phones/*.json`, `data/lists/*.json` vb.) normal çalışma davranışı gereği güncelledi. Anket verisini (`data/polls.json`) bozmamak için geçerli oy gönderilmedi.
+> **Güncelleme (düzeltme sonrası):** Bu raporda listelenen F1–F11 bulguları düzeltildi ve yeniden test edildi. Ayrıntılı düzeltme tablosu, yeni test sonuçları ve performans ölçümleri için **Bölüm 13**'e bakın.
+
+> **Not:** Bu raporun 1–12. bölümleri düzeltme öncesi ilk analiz/test turunun kaydıdır; bu turda hiçbir kaynak dosya değiştirilmedi, commit atılmadı. Çalışma ağacındaki mevcut kullanıcı değişiklikleri (`public/index.html`, `public/js/home.js`, `public/katlanabilir.html`, `public/styles.css`, `public/sw.js`) korunarak test edildi. Canlı testler sunucunun kendi önbellek dosyalarını (`data/phones/*.json`, `data/lists/*.json` vb.) normal çalışma davranışı gereği güncelledi. Anket verisini (`data/polls.json`) bozmamak için geçerli oy gönderilmedi.
 
 ---
 
@@ -408,3 +410,74 @@ Tüm 429 yanıtları JSON gövdesinde `rate_limited` kodu ve anlamlı Türkçe m
 ## 12. Sonuç
 
 Proje, bağımlılıksız ve iyi yapılandırılmış bir Node.js uygulaması; 98 otomatik testin tamamı geçiyor, tarayıcıda tüm kritik kullanıcı akışları (arama, sıralama, karşılaştırma, izleme, tema, PWA, modeller/anketler, telefon sayfası) sorunsuz çalışıyor ve güvenlik duruşu güçlü. Buna karşılık üretim yükü ve güvenilirlik açısından öncelikle **büyük gövde 413 hatası**, **`/api/meta` dosya tarama maliyeti**, **sıkıştırma eksikliği**, **AI araçlarının kontrolsüz canlı dış istekleri** ve **anket oyu bütünlüğü** ele alınmalı. Bu bulgular giderildiğinde uygulama hem daha hızlı hem daha dayanıklı olacaktır.
+
+---
+
+## 13. Düzeltme Sonrası Güncelleme (26 Aralık 2026)
+
+Yukarıdaki F1–F11 bulgularının tamamı kaynak kodda düzeltildi; kaynak dışındaki kullanıcı verileri (`data/`) değiştirilmedi. Testler ayrı bir portta (`127.0.0.1:3100`) ve geçici kopya veri diziniyle (`DATA_DIR`) çalıştırıldı; böylece canlı veri dosyalarına yazılmadı.
+
+### 13.1 Düzeltilen bulgular
+
+| # | Durum | Yapılan düzeltme | Doğrulama |
+|---|---|---|---|
+| F1 | ✅ Düzeltildi | `lib/store.js`: `getStats()` 30 sn TTL'li önbellek + eşzamanlı istekleri tekilleştiren `statsInFlight`; telefon/liste yazımında `invalidateStatsCache()`; dosya okumaları 16/24 eşzamanlılıkla havuzlandı | `/api/meta`: ilk **142,8 ms**, sonraki **3,8 / 1,8 ms** (önceden 304–492 ms); 60 eşzamanlı istekte p50 **25,5 ms**, tümü 200 |
+| F2 | ✅ Düzeltildi | `server.js`: `readJsonBody()` limit aşımında soketi yok etmek yerine dinleyicileri kaldırıp `req.resume()` ile gövdeyi boşaltıyor; 413 JSON yanıtı ulaşıyor. AI kotası gövde + temel girdi doğrulamasından sonra tüketiliyor | 30–40 KB gövde: `/api/ai/chat`, `/api/ai/parse` → **413 `{code:"too_large",fallback:true}`**; oy 17 KB ve stop 5 KB → **413**; boş/bozuk AI isteklerinde `X-RateLimit-Limit: 120` (AI kotası 30 tüketilmedi) |
+| F3 | ✅ Düzeltildi | `server.js`: `Accept-Encoding` ile **brotli (q4) / gzip** sıkıştırma; HTML/CSS/JS/JSON/XML/SVG/metin; statik dosyalar ve JSON yanıtları sınırlı (120 kayıt) bellek önbelleğinde tutuluyor; `Vary: Accept-Encoding`; `sw.js` sıkıştırılmıyor | `styles.css`: 132.154 B → **25.025 B br** / 23.335 B gzip; `/api/models`: 734.054 B → **68.916 B br**; `br/gzip/identity` başlıkları doğrulandı; statik CSS br ile **995 istek/sn** (önceden 187) |
+| F4 | ✅ Düzeltildi | `lib/pipeline.js`: `getPhoneDetail(id, { live })`; `lib/ai-tools.js` detay/karşılaştırma araçları `{ live: false }` ile yalnızca önbellekten okuyor; `lib/ai.js`: sohbet başına en fazla **4 telefon detayı** inceleme bütçesi | `fetch` engellenmiş ortamda `get_phone_detail` + `compare_phones` harici istek yapmadan döndü; 12 araç çağrılı senaryoda 4'ü çalıştı, 8'i bütçe hatasıyla reddedildi |
+| F5 | ✅ Düzeltildi | `lib/polls.js`: oy veren başına son oy sunucu tarafında (`voterVotes`, TTL 180 gün, en fazla 50.000 kayıt) tutuluyor; istemcinin `previousOptionId` alanı yok sayılıyor; aynı seçeneğe tekrar oy `unchanged:true` döndürüyor; `server.js` `voterId: getClientIp(req)` gönderiyor | Geçici veriyle: ilk oy + yanıltıcı `previousOptionId` → yalnızca +1; seçenek değişimi → eski seçenek sunucu kaydından düşüldü, toplam sabit; aynı oy tekrarı → `unchanged:true`; başka seçeneğin oyu düşürülemedi |
+| F6 | ✅ Düzeltildi | `public/js/watchlist.js`: `buildWatchButton` ve `syncWatchButtons` erişilebilir adı `görünen etiket · telefon adı · eylem` biçiminde üretiyor (WCAG 2.5.3 label-in-name) | Tarayıcıda "İzlemede · Samsung Galaxy A18 4G · İzleme listesinden çıkar"; Lighthouse mobil telefon sayfası **56 geçti, 0 başarısız**, `label-content-name-mismatch` yok |
+| F7 | ✅ Düzeltildi | `public/sw.js`: `VERSION='v13'`; gezinme önbelleği sorgu parametrelerini atan `navigationCacheKey()` ile normalize ediliyor; `RUNTIME_MAX_ENTRIES=60` + `trimRuntimeCache()`; `Cache-Control: no-store` yanıtları önbelleğe yazılmıyor | Tarayıcıda `eniyitel-core-v13` + `eniyitel-runtime-v13`; `?x=1/2/3` gezinmelerinden sonra runtime anahtarlarında sorgu yok, tek `/efsaneler.html` kaydı; konsol temiz. Sunucu durdurulup önbelleksiz adres açıldığında **`/offline.html` ("İnternet bağlantısı yok")** servis edildi |
+| F8 | ✅ Düzeltildi | `server.js`: `PHONE_ID_RE = /^\d{1,12}$/`; `/api/phone/:id` ve `/api/phones?ids=` katı doğrulama; `/api/phone/` ağır kotası kimlik doğrulandıktan sonra uygulanıyor | `/api/phone/14941abc` → **400 `invalid_phone_id`**; `/api/phones?ids=14941abc,14941,14938` yalnızca iki geçerli kayıt; `HEAVY_RATE_LIMIT_PER_10MIN=2` ile 5 geçersiz istek sonrası 2 geçerli istek 200, 3.'sü 429 |
+| F9 | ✅ Düzeltildi | `server.js`: AI rotaları yöntemden bağımsız eşleşiyor; POST dışı istekler `Allow: POST` + **405 `method_not_allowed` / "Yalnızca POST destekleniyor"** | `GET/PATCH/PUT/DELETE /api/ai/parse` → 405 `Allow: POST`; `GET /api/ai/status` → 200; `PUT /api/meta` → 405 (diğer rotalar değişmedi) |
+| F10 | ✅ Düzeltildi | `server.js` + `lib/pipeline.js`: `live` alt sınırı **1** (`parseBoundedNumber(..., 1, LIVE_HARD_CAP)` ve `Math.max(1, ...)`) | `live=0&batch=1` → `scannedLive=1`, `items=1` (boş sonuç yok); tarayıcı formunda `live=0` URL'si artık "1 uygun model" gösteriyor |
+| F11 | ✅ Düzeltildi | `lib/pipeline.js`: `getScanSessionStats()` gerçek `active` sayısı + `total` döndürüyor; `lib/models.js` yorumu güncellendi; `public/index.html` AI arama kartı ilk boyamada görünür (CLS düzeltmesi), fontlar `display=optional` | `/api/health`: `scanSessions:{active:0,total:...}`; Lighthouse ana sayfa **49 geçti, 0 başarısız**, CLS **0** (önceden 0,118), Agentic Browsing **100** |
+
+### 13.2 Düzeltme sonrası test özeti
+
+- **`npm test`:** **99 / 99 geçti** (önceki 98 test + yeni düzeltme regresyon testi).
+- **API doğrulama betiği (`verify-fixes.mjs`):** F1, F2, F3, F5, F8, F9, F10, F11 kontrollerinin tamamı geçti.
+- **F4 doğrulama betiği:** araçların harici istek yapmadan önbellekten çalışması ve sohbet detay bütçesi geçti.
+- **Hız sınırı regresyonu:** `WRITE_RATE_LIMIT_PER_MIN=3` → 200,200,200,429; `API_RATE_LIMIT_PER_MIN=10` → 6×200, 429; `HEAVY_RATE_LIMIT_PER_10MIN=2` → 2 geçerli istek 200, 3.'sü 429; tüm 429'larda `code:"rate_limited"` ve `Retry-After` doğru.
+- **Tarayıcı (Chrome DevTools):**
+  - Telefon sayfası: izleme düğmesi `aria-pressed=true`, görünen "İzlemede", erişilebilir ad "İzlemede · Samsung Galaxy A18 4G · İzleme listesinden çıkar".
+  - Lighthouse mobil telefon sayfası: A11y 100, Best Practices 100, SEO 100, Agentic 100, **56 geçti / 0 başarısız**.
+  - Lighthouse masaüstü ana sayfa: A11y 100, Best Practices 100, SEO 100, Agentic 100, **49 geçti / 0 başarısız**, CLS 0.
+  - Ana sayfa `/?live=0` form akışı: Samsung + 20.000–25.000 ₺ → `sonuclar.html?...&live=0` → "1 uygun model · 60 aday tarandı · 1 canlı sorgu · 0,6 sn", Samsung Galaxy A37 5G kartı görüntülendi; boş durum hatası yok.
+  - 360×800 mobilde `/`, `/sonuclar.html?brands=samsung&max=35000&live=1`, telefon detay sayfası: `scrollWidth=360`, taşan öğe 0, konsol temiz.
+  - Service worker `v13`: runtime önbelleği 24 kayıt, sorgulu anahtar 0; sunucu kapalıyken önbelleksiz adres `offline.html` yedeğini gösterdi.
+- **Performans (düzeltme sonrası):**
+  - `/api/meta`: 142,8 ms (ilk) → 3,8 / 1,8 ms (önbellek); 60 eşzamanlı istekte p50 25,5 ms, p95 148 ms.
+  - `/styles.css` (240 istek / 40 eşzamanlı): identity 420 istek/sn, **br 995 istek/sn** (25 KB), gzip 702 istek/sn.
+  - `/api/models?since=2020`: 734.054 B → 68.916 B br; tek istek 33–56 ms (10 eşzamanlı yük altında JSON üretimi nedeniyle p95 ~1,6 sn — bilinen CPU maliyeti).
+  - Sunucu RSS: stres sonrası ~87 MB, çökme/5xx yok.
+
+### 13.3 Değiştirilen dosyalar
+
+`server.js`, `lib/store.js`, `lib/polls.js`, `lib/pipeline.js`, `lib/ai.js`, `lib/ai-tools.js`, `lib/models.js`, `public/sw.js`, `public/js/watchlist.js`, `public/index.html` (AI kartı + `display=optional`), diğer 8 HTML sayfası (`display=optional`), `test/smoke.mjs`. `data/` altındaki kullanıcı verileri bu düzeltme turunda değiştirilmedi; commit atılmadı.
+
+**Kalan not:** F5'teki oy veren kaydı bellek içidir; sunucu yeniden başlarsa aynı IP'nin önceki oy eşlemesi sıfırlanır (oy sayımları diskte korunur). Kalıcı oy bütünlüğü için bu kaydın imzalı çerez + kalıcı depolama ile desteklenmesi önerilir. `/api/models` yanıtının 734 KB JSON üretimi hâlâ CPU maliyetlidir; ileride yanıt önbelleği veya sayfalama düşünülebilir.
+
+---
+
+## 14. Token Harbor Yedek AI Sağlayıcısı (26 Aralık 2026)
+
+OpenRouter'a ek olarak **Token Harbor** (`https://tokenharbor.ai`, OpenAI uyumlu `/v1/chat/completions`) yedek sağlayıcısı eklendi. Sağlayıcı sırası: **OpenRouter → Token Harbor**. OpenRouter anahtarı yoksa veya istek 401/403, 429, 5xx, ağ hatası, zaman aşımı, boş/geçersiz yanıt verirse aynı istek otomatik olarak Token Harbor modelleriyle yeniden denenir.
+
+- **Kapsam:** Doğal dil araması (`/api/ai/parse`), telefon yorumu (`/api/ai/explain`), sohbet (`/api/ai/chat`) ve akışlı sohbet (`/api/ai/chat/stream`) — tümü aynı sağlayıcı zincirini kullanıyor. Akışta OpenRouter yarım yanıt verdikten sonra hata verirse `reset` olayı yayınlanıp Token Harbor yanıtı baştan akıtılıyor.
+- **Yapılandırma:** `.env` içine `TOKENHARBOR_API_KEY` eklendi (`.env` gitignored; anahtar repoya yazılmadı). Varsayılan Token Harbor modelleri ücretsiz ve araç çağrısı destekli: `deepseek-v4.1-flash:free`, `deepseek-v4-flash:free`, `mimo-v2.6-flash:free`, `mimo-v2.5:free`. `TOKENHARBOR_MODELS`, `TOKENHARBOR_MODEL`, `TOKENHARBOR_BASE_URL`, `TOKENHARBOR_API_URL` ile özelleştirilebilir; `OPENROUTER_API_URL` da eklendi. `.env.example` ve README güncellendi.
+- **Süre bütçesi:** Toplam süre içinde birincil sağlayıcıya ayrılan süre, yedek sağlayıcıya en az ~8 sn kalacak şekilde sınırlandırıldı; böylece OpenRouter zaman aşımına uğrasa bile Token Harbor denenir.
+- **Gözlem:** `/api/ai/status` artık `provider`, `providers`, `fallbackProviders` ve `fallback` alanlarını döndürüyor; `ai-usage.json` içinde Token Harbor kullanımı `tokenharbor/<model>` anahtarıyla ayrı kaydediliyor.
+
+### 14.1 Test sonuçları
+
+- `npm test`: **101 / 101 geçti** (Token Harbor durum/yapılandırma, dört özellikte yedek geçiş ve akışta `reset` sonrası yedek testleri eklendi).
+- **Canlı yedek testi (geçersiz OpenRouter anahtarı + gerçek Token Harbor anahtarı):**
+  - `POST /api/ai/parse` → 200, **2,6 sn**, `provider:"tokenharbor"`, `model:"deepseek-v4.1-flash:free"`, max 30000 doğru.
+  - `POST /api/ai/explain` → 200, **2,6 sn**, `provider:"tokenharbor"`, özet üretildi.
+  - `POST /api/ai/chat` → 200, **1,3 sn**, `provider:"tokenharbor"`; araç gerektiren soruda `toolsUsed:["search_phones","get_phone_detail"]` ve doğru fiyat yanıtı (**6,5 sn**).
+  - `POST /api/ai/chat/stream` → 200 NDJSON, 17 olay, `done.result.provider:"tokenharbor"`, yanıt akışı tamamlandı.
+- **Canlı normal test (gerçek OpenRouter + Token Harbor yapılandırması):** `POST /api/ai/parse` → 200, **6,5 sn**, `provider:"openrouter"` (OpenRouter sağlıklıyken birincil kullanılmaya devam ediyor).
+- **Tarayıcı (Chrome DevTools, `localhost:3000`):**
+  - `/asistan.html`: durum etiketi "Ücretsiz modeller · yedekli · canlı akış"; sohbet isteği `/api/ai/chat/stream` 200 NDJSON ile tamamlandı, yanıt baloncuğu geldi, konsol temiz.
+  - `/`: "Yapay zekâ ile ara" alanına "30 bin TL altı kamerası iyi Samsung telefon" yazılıp gönderildi; önizleme "30.000 ₺ altında, kamerası iyi Samsung telefonlar" + Kamera %70 / Fiyat-performans %30 çipleriyle geldi, konsol temiz.
