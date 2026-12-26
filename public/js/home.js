@@ -152,4 +152,18 @@ function bindHomeEvents() {
   });
   $('#priorities-reset')?.addEventListener('click', () => applyProfile(state.lastProfileKey));
   $('#priorities-equalize')?.addEventListener('click', equalizePriorities);
+
+  // İnce ayar çekmecesi: kapalı kutucuk, tıklayınca açılır
+  const prioToggle = $('#priorities-toggle');
+  const prioDrawer = $('#priorities-drawer');
+  if (prioToggle && prioDrawer) {
+    const syncPrioDrawer = (open) => {
+      prioDrawer.hidden = !open;
+      prioToggle.setAttribute('aria-expanded', String(open));
+      const label = prioToggle.querySelector('.btn-label');
+      if (label) label.textContent = open ? 'İnce ayarları kapat' : 'İnce ayarları aç';
+    };
+    prioToggle.addEventListener('click', () => syncPrioDrawer(prioDrawer.hidden));
+    syncPrioDrawer(false);
+  }
 }

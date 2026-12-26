@@ -470,7 +470,23 @@ letter-spacing: 0.01em;
 .profile-card.active .p-icon { background: rgba(200, 255, 77, 0.16); color: var(--accent); }
 .profile-card.active .p-check { background: var(--accent); border-color: var(--accent); color: #0a1020; }
 
-/* Öncelikler — yüzde bazlı ince ayar */
+/* Öncelikler — yüzde bazlı ince ayar (kapalı kutucuk + açılır çekmece) */
+.prio-toggle-btn { gap: 7px; }
+.prio-toggle-btn .chev { width: 15px; height: 15px; transition: transform 0.2s ease; }
+.prio-toggle-btn[aria-expanded="true"] .chev { transform: rotate(180deg); }
+.prio-drawer { margin-top: 12px; }
+.prio-drawer[hidden] { display: none; }
+.prio-drawer-inner {
+  padding: 14px;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  background: rgb(var(--ink-rgb) / 0.022);
+  animation: prioDrawerIn 0.2s ease;
+}
+@keyframes prioDrawerIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
+.prio-drawer .prio-note { display: block; margin: 0 0 10px; }
+.prio-help { margin: 0 0 10px; color: var(--muted); font-size: 0.82rem; line-height: 1.55; }
+.prio-drawer-actions { margin: 0 0 10px; align-self: auto; }
 .prio-summary {
   display: flex;
   align-items: center;

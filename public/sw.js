@@ -6,7 +6,7 @@
    ========================================================================== */
 'use strict';
 
-const VERSION = 'v10';
+const VERSION = 'v12';
 const CORE_CACHE = `eniyitel-core-${VERSION}`;
 const RUNTIME_CACHE = `eniyitel-runtime-${VERSION}`;
 const OFFLINE_URL = '/offline.html';

@@ -194,24 +194,35 @@
         </div>
 
         <!-- 4. Öncelikler -->
-        <div class="step">
+        <div class="step step-priorities" id="priorities-step">
           <div class="step-head">
             <span class="step-no">4</span>
             <div class="step-title">
               <h2>Önceliklerini ince ayarla <span class="custom-tag hidden" id="custom-tag">Özel seçim</span></h2>
-              <p>Yukarıda seçtiğin profilin öncelikleri yüzdeleriyle birlikte buraya gelir. Kriter ekleyip çıkarabilir, yüzdeleri kendin değiştirebilirsin: örneğin %30 kamera, %50 performans, %20 batarya. Toplam her zaman %100 kalır. Seçili kriterlerin hepsine eşit pay vermek için <b>Eşitle</b>'yi kullan.</p>
+              <p>Profil önceliklerini buradan değiştirebilirsin. Toplam her zaman %100 kalır.</p>
             </div>
             <div class="prio-head-actions">
-              <button type="button" class="link-btn" id="priorities-equalize" title="Seçili tüm kriterlerin yüzdesini eşit dağıt">Eşitle</button>
-              <button type="button" class="link-btn hidden" id="priorities-reset">Profile sıfırla</button>
+              <button type="button" class="btn-ghost btn-sm prio-toggle-btn" id="priorities-toggle" aria-expanded="false" aria-controls="priorities-drawer">
+                <svg class="ic chev" aria-hidden="true"><use href="#i-chevron"/></svg>
+                <span class="btn-label">İnce ayarları aç</span>
+              </button>
             </div>
           </div>
           <div class="prio-summary" id="prio-summary">
             <div class="prio-total"><span>Toplam ağırlık</span><b id="prio-total-value">%100</b></div>
             <div class="prio-total-bar" aria-hidden="true"><i id="prio-total-fill"></i></div>
-            <span class="prio-note" id="prio-note"></span>
           </div>
-          <div class="priority-grid" id="priority-grid" role="group" aria-label="Öncelik ağırlıkları (%)"></div>
+          <div class="prio-drawer" id="priorities-drawer" hidden>
+            <div class="prio-drawer-inner">
+              <span class="prio-note" id="prio-note"></span>
+              <p class="prio-help">Yukarıda seçtiğin profilin öncelikleri yüzdeleriyle birlikte buraya gelir. Kriter ekleyip çıkarabilir, yüzdeleri kendin değiştirebilirsin: örneğin %30 kamera, %50 performans, %20 batarya. Toplam her zaman %100 kalır. Seçili kriterlerin hepsine eşit pay vermek için <b>Eşitle</b>'yi kullan.</p>
+              <div class="prio-head-actions prio-drawer-actions">
+                <button type="button" class="link-btn" id="priorities-equalize" title="Seçili tüm kriterlerin yüzdesini eşit dağıt">Eşitle</button>
+                <button type="button" class="link-btn hidden" id="priorities-reset">Profile sıfırla</button>
+              </div>
+              <div class="priority-grid" id="priority-grid" role="group" aria-label="Öncelik ağırlıkları (%)"></div>
+            </div>
+          </div>
         </div>
 
         <div class="finder-actions">
