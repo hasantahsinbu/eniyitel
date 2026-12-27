@@ -1,7 +1,7 @@
 /* ==========================================================================
    En İyi Tel — bağımsız telefon asistanı sayfası
    ========================================================================== */
-import { $, esc, icon, tl, toast } from './util.js';
+import { $, esc, icon, tl, fmtNum, toast } from './util.js';
 import { buildWatchButton } from './watchlist.js';
 
 const CHAT_WELCOME = 'Merhaba! Telefon modelleri, teknik özellikler, fiyatlar, karşılaştırmalar, marka tarihi ve anket sonuçları hakkında sorabilirsin.';
@@ -18,6 +18,7 @@ const state = {
     contextDismissed: false,
   },
   chatAvailable: false,
+  usage: null,
 };
 
 async function fetchJson(url, options) {
@@ -260,12 +261,20 @@ function renderChat() {
     if (m.contextUsed?.phoneId) ctxBits.push('telefon');
     if (m.contextUsed?.watchlistCount > 0) ctxBits.push('izleme listesi');
     if (m.contextUsed?.hasCriteria) ctxBits.push('arama kriterleri');
+    const providerBit = m.provider ? ` · ${esc(m.provider)}` : '';
     const meta = m.used
-      ? `<div class="ai-chat-meta">${icon('globe')} GSMArena + Akakçe verilerine dayanır${ctxBits.length ? ` · bağlam: ${esc(ctxBits.join(', '))}` : ''}${m.model ? ` · ${esc(m.model)}` : ''}</div>`
+      ? `<div class="ai-chat-meta">${icon('globe')} GSMArena + Akakçe verilerine dayanır${ctxBits.length ? ` · bağlam: ${esc(ctxBits.join(', '))}` : ''}${m.model ? ` · ${esc(m.model)}${providerBit}` : ''}</div>`
       : '';
+    const fbIndex = state.chat.messages.indexOf(m);
+    const feedback = `
+      <div class="ai-chat-feedback" data-feedback-for="${fbIndex}">
+        <span>Yanıt faydalı mıydı?</span>
+        <button type="button" class="fb-btn ${m.feedback === 'up' ? 'active' : ''}" data-chat-feedback="up" data-index="${fbIndex}" aria-pressed="${m.feedback === 'up'}" title="Faydalı" aria-label="Bu yanıtı beğendim">👍</button>
+        <button type="button" class="fb-btn ${m.feedback === 'down' ? 'active' : ''}" data-chat-feedback="down" data-index="${fbIndex}" aria-pressed="${m.feedback === 'down'}" title="Faydalı değil" aria-label="Bu yanıtı beğenmedim">👎</button>
+      </div>`;
     parts.push(`<div class="ai-chat-msg assistant">
       <div class="ai-chat-avatar">${icon('spark')}</div>
-      <div class="ai-chat-bubble">${fmtChatText(m.content)}${preselect}${phones}${meta}</div>
+      <div class="ai-chat-bubble">${fmtChatText(m.content)}${preselect}${phones}${meta}${feedback}</div>
     </div>`);
   }
   if (state.chat.pending) {
@@ -313,9 +322,98 @@ function applyChatResult(data) {
     phones: Array.isArray(data.phones) ? data.phones : [],
     preselect: Array.isArray(data.preselect) ? data.preselect : [],
     model: data.model || null,
+    provider: data.provider || null,
     used: Array.isArray(data.toolsUsed) && data.toolsUsed.length > 0,
     contextUsed: data.contextUsed || null,
+    feedback: null,
   });
+}
+
+/* ------------------------------ geri bildirim & kalite paneli ------------------------------ */
+
+async function sendFeedback(index, rating) {
+  const msg = state.chat.messages[index];
+  if (!msg || msg.feedback === rating) return;
+  const payload = {
+    rating,
+    provider: msg.provider || null,
+    model: msg.model || null,
+    note: null,
+    messageId: `m${index}`,
+  };
+  msg.feedback = rating;
+  renderChat();
+  try {
+    const res = await fetch('/api/ai/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    toast(rating === 'up' ? 'Teşekkürler! Yanıtı beğendiğini kaydettik.' : 'Geri bildirimin kaydedildi; yanıtları iyileştireceğiz.');
+  } catch (err) {
+    console.error('[asistan] geri bildirim', err);
+    msg.feedback = null;
+    renderChat();
+    toast('Geri bildirim gönderilemedi.');
+  }
+}
+
+function renderUsagePanel() {
+  const el = $('#ai-usage-panel');
+  if (!el) return;
+  const u = state.usage;
+  if (!u || (!u.status?.enabled && !u.feedback?.total)) {
+    el.classList.add('hidden');
+    el.innerHTML = '';
+    return;
+  }
+  const parts = [];
+  const totals = u.usage?.totals;
+  if (totals) {
+    const tried = (totals.attempts || 0) + (totals.successes || 0);
+    parts.push(`<span class="ai-usage-chip">${icon('spark')} <b>${totals.successes || 0}</b> yanıt${tried ? ` · %${totals.successRate ?? 100} başarı` : ''}</span>`);
+    if (totals.promptTokens || totals.completionTokens) {
+      parts.push(`<span class="ai-usage-chip">${icon('chart')} ${fmtCompactTokens((totals.promptTokens || 0) + (totals.completionTokens || 0))} token</span>`);
+    }
+  }
+  if (u.feedback?.total) {
+    parts.push(`<span class="ai-usage-chip">${icon('check')} 👍 ${u.feedback.up}</span>`);
+    parts.push(`<span class="ai-usage-chip">${icon('x')} 👎 ${u.feedback.down}</span>`);
+  }
+  const health = Array.isArray(u.providers) ? u.providers : [];
+  for (const h of health) {
+    if (h.state === 'closed') continue;
+    parts.push(`<span class="ai-usage-chip warn">${icon('warn')} ${esc(h.provider)} ${h.state === 'open' ? 'geçici beklemede' : 'kontrol ediliyor'}</span>`);
+  }
+  const models = Array.isArray(u.usage?.models) ? u.usage.models.slice(0, 4) : [];
+  const modelRows = models.map((m) => {
+    const rate = m.successRate == null ? '—' : `%${fmtNum(m.successRate, 1)}`;
+    const tried = (m.attempts || 0) + (m.successes || 0);
+    return `<li><span class="ai-usage-model">${esc(m.model)}</span><span class="ai-usage-rate">${rate} · ${tried} deneme</span></li>`;
+  }).join('');
+  el.innerHTML = `
+    <div class="ai-usage-head">
+      <h2>Asistan kalite paneli</h2>
+      <span>Son 7 gün · anonim kullanım özeti</span>
+    </div>
+    <div class="ai-usage-chips">${parts.join('')}</div>
+    ${modelRows ? `<ul class="ai-usage-models">${modelRows}</ul>` : ''}
+  `;
+  el.classList.remove('hidden');
+}
+
+function fmtCompactTokens(n) {
+  const v = Number(n) || 0;
+  if (v >= 1_000_000) return `${fmtNum(v / 1_000_000, 1)}M`;
+  if (v >= 1000) return `${fmtNum(v / 1000, 1)}B`;
+  return fmtNum(v);
+}
+
+async function loadUsageSummary() {
+  const data = await fetchJson('/api/ai/usage');
+  if (data) state.usage = data;
+  renderUsagePanel();
 }
 
 async function readNdjsonStream(res, onEvent) {
@@ -494,9 +592,16 @@ function bindChatEvents() {
   });
   $('#ai-chat-log')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-chat-phone]');
-    if (!btn) return;
-    const id = cleanChatId(btn.dataset.chatPhone);
-    if (id) location.href = '/telefon/' + encodeURIComponent(id);
+    if (btn) {
+      const id = cleanChatId(btn.dataset.chatPhone);
+      if (id) location.href = '/telefon/' + encodeURIComponent(id);
+      return;
+    }
+    const fb = e.target.closest('[data-chat-feedback]');
+    if (fb) {
+      const idx = Number(fb.dataset.index);
+      if (Number.isInteger(idx) && idx >= 0) sendFeedback(idx, fb.dataset.chatFeedback);
+    }
   });
 }
 
@@ -505,6 +610,7 @@ async function init() {
   const status = await fetchJson('/api/ai/status');
   initAiChat(status);
   await refreshChatContext();
+  loadUsageSummary(); // kalite paneli arka planda yüklenir
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

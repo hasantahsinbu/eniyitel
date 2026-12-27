@@ -22,13 +22,15 @@ export function goToResultsFromForm(ev) {
     weights: cleanWeights(),
     p: activeProfileKey() || state.lastProfileKey,
     foldable: PAGE === 'foldable' || !!state.aiParse?.criteria?.foldable,
+    mode: state.scanMode || 'dengeli',
+    allBrands: !state.selectedBrands.size && !!state.allBrands,
   };
   const live = new URLSearchParams(location.search).get('live');
   if (live != null && live !== '') criteria.live = live;
   location.href = buildResultsUrl(criteria);
 }
 
-/** Kriterleri sonuç sayfasının URL parametrelerine çevirir: brands, min, max, w (yüzdeler), p, live. */
+/** Kriterleri sonuç sayfasının URL parametrelerine çevirir: brands, min, max, w (yüzdeler), p, mode, allBrands, live. */
 export function buildResultsQuery(criteria) {
   const params = new URLSearchParams();
   if (criteria.brands && criteria.brands.length) params.set('brands', criteria.brands.join(','));
@@ -37,6 +39,8 @@ export function buildResultsQuery(criteria) {
   params.set('w', JSON.stringify(criteria.weights));
   if (criteria.p) params.set('p', criteria.p);
   if (criteria.foldable) params.set('foldable', '1');
+  if (criteria.mode && criteria.mode !== 'dengeli') params.set('mode', criteria.mode);
+  if (criteria.allBrands && !(criteria.brands && criteria.brands.length)) params.set('allBrands', '1');
   if (criteria.live != null && criteria.live !== '') params.set('live', String(criteria.live));
   return params.toString();
 }
@@ -64,6 +68,11 @@ export function parseCriteriaFromUrl() {
   const live = params.get('live');
   const foldableFlag = String(params.get('foldable') || '').toLowerCase();
   const foldable = foldableFlag === '1' || foldableFlag === 'true';
+  const rawMode = String(params.get('mode') || '').trim().toLowerCase();
+  const mode = ['hizli', 'hızlı', 'fast'].includes(rawMode) ? 'hizli'
+    : ['genis', 'geniş', 'wide', 'full'].includes(rawMode) ? 'genis' : 'dengeli';
+  const allBrandsFlag = String(params.get('allBrands') || '').toLowerCase();
+  const allBrands = ['1', 'true', 'yes', 'on'].includes(allBrandsFlag);
 
   let weights = {};
   if (params.get('w')) {
@@ -83,7 +92,7 @@ export function parseCriteriaFromUrl() {
 
   const matched = state.profiles.find((x) => sameWeights(x.weights, weights)) || null;
   return {
-    brands, min, max, weights, live, foldable,
+    brands, min, max, weights, live, foldable, mode, allBrands,
     p: matched?.key || params.get('p') || null,
     profileName: matched ? matched.name : 'Özel seçim',
     custom: !matched,

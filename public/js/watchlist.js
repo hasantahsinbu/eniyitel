@@ -18,6 +18,13 @@ const cleanOfferCount = (value) => {
   return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
 };
 
+/** Hedef fiyat: boş/0 -> null; geçerliyse en az 1000 ₺. */
+const cleanTargetPrice = (value) => {
+  if (value == null || value === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 1000 ? Math.min(10_000_000, Math.round(n)) : null;
+};
+
 const cleanImage = (value) => (/^https?:\/\//i.test(String(value || '')) ? String(value) : '');
 
 const cleanPath = (id, name, value) => {
@@ -53,6 +60,7 @@ export function normalizeWatchItem(raw) {
     path: cleanPath(id, name, raw.path),
     price: cleanPrice(raw.price),
     offerCount: cleanOfferCount(raw.offerCount),
+    targetPrice: cleanTargetPrice(raw.targetPrice),
     addedAt: cleanTime(raw.addedAt),
   };
 }

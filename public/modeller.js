@@ -95,7 +95,7 @@
     if (yearEl) yearEl.textContent = String(new Date().getFullYear());
 
     const [modelsData, pollsData, aiStatus] = await Promise.all([
-      fetchJson('/api/models'),
+      fetchAllModels('/api/models'),
       fetchJson('/api/polls'),
       fetchJson('/api/ai/status'),
     ]);
@@ -124,7 +124,7 @@
       const searchPolls = state.polls.filter((p) => p.search);
       if (searchPolls.length) {
         const minSince = Math.min(...searchPolls.map((p) => Number(p.searchSince) || 2010));
-        const allData = await fetchJson(`/api/models?since=${minSince}`);
+        const allData = await fetchAllModels(`/api/models?since=${minSince}`);
         state.legendModels = allData && Array.isArray(allData.models) ? allData.models : state.models;
       }
       setupPollFilters();
@@ -144,6 +144,26 @@
       console.error('[modeller]', url, err.message);
       return null;
     }
+  }
+
+  /** /api/models sayfalamasını takip edip tüm modelleri toplar (sayfa başına 200 kayıt). */
+  async function fetchAllModels(params = '') {
+    const sep = params.includes('?') ? '&' : '?';
+    let offset = 0;
+    let combined = null;
+    for (let page = 0; page < 30; page++) {
+      const data = await fetchJson(`${params}${sep}limit=200&offset=${offset}`);
+      if (!data || !Array.isArray(data.models)) return combined;
+      if (!combined) combined = { ...data, models: [] };
+      else combined.live = data.live || combined.live;
+      combined.models = combined.models.concat(data.models);
+      combined.total = data.total ?? combined.models.length;
+      combined.hasMore = !!data.hasMore;
+      if (!data.hasMore) break;
+      offset = Number(data.nextOffset) || offset + data.models.length;
+    }
+    combined.count = combined.models.length;
+    return combined;
   }
 
   function modelsSignature(models) {
@@ -196,7 +216,7 @@
     if (state.liveTimer) return;
     state.liveTimer = setTimeout(async () => {
       state.liveTimer = null;
-      const data = await fetchJson('/api/models');
+      const data = await fetchAllModels('/api/models');
       if (data) applyModelsPayload(data, { fromLive: true });
       await refreshSearchModels();
       scheduleLivePoll(data?.live || { refreshing: false });
@@ -207,7 +227,7 @@
     const searchPolls = state.polls.filter((p) => p.search);
     if (!searchPolls.length) return;
     const minSince = Math.min(...searchPolls.map((p) => Number(p.searchSince) || 2010));
-    const data = await fetchJson(`/api/models?since=${minSince}`);
+    const data = await fetchAllModels(`/api/models?since=${minSince}`);
     if (!data || !Array.isArray(data.models)) return;
     state.legendModels = data.models;
     // Açık arama kutuları varsa sonuç listelerini canlı katalogla tazele
@@ -435,7 +455,7 @@
     });
     $('#model-live-refresh')?.addEventListener('click', async () => {
       toast('Canlı GSMArena verileri yenileniyor…');
-      const data = await fetchJson('/api/models?refresh=1');
+      const data = await fetchAllModels('/api/models?refresh=1');
       if (data) applyModelsPayload(data, { fromLive: true });
       await refreshSearchModels();
       scheduleLivePoll(data?.live || { refreshing: false });
@@ -488,7 +508,7 @@
     const buyUrl = m.priceUrl || `https://www.akakce.com/arama/?q=${encodeURIComponent(m.name)}`;
     const pageHref = m.path || `/telefon/${encodeURIComponent(m.id)}`;
     return `<div class="dm-head">
-      <div class="dm-media">${m.image ? `<img src="${esc(m.image)}" alt="${esc(m.name)}" width="160" height="190" referrerpolicy="no-referrer">` : `<div class="placeholder">${icon('display')}</div>`}</div>
+      <div class="dm-media">${m.image ? `<img src="${esc(m.image)}" alt="${esc(m.name)}" width="160" height="190" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : `<div class="placeholder">${icon('display')}</div>`}</div>
       <div class="dm-info">
         <div class="dm-brand">${esc([m.makerName, m.announced || m.announcedYear].filter(Boolean).join(' · '))}</div>
         <h3 class="dm-name" id="model-title">${esc(m.name)}</h3>
@@ -528,7 +548,7 @@
     if (f.water?.ip) pills.push(f.water.ip);
 
     let html = `<div class="dm-head">
-      <div class="dm-media">${img ? `<img src="${esc(img)}" alt="${esc(name)}" width="160" height="190" referrerpolicy="no-referrer">` : `<div class="placeholder">${icon('display')}</div>`}</div>
+      <div class="dm-media">${img ? `<img src="${esc(img)}" alt="${esc(name)}" width="160" height="190" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : `<div class="placeholder">${icon('display')}</div>`}</div>
       <div class="dm-info">
         <div class="dm-brand">${esc([d.makerName || m?.makerName, d.announced || m?.announced].filter(Boolean).join(' · '))}</div>
         <h3 class="dm-name" id="model-title">${esc(name)}</h3>

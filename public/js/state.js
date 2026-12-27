@@ -16,6 +16,8 @@ export const state = {
   min: 20000,
   max: 35000,
   showAllBrands: false,
+  scanMode: 'dengeli', // hizli | dengeli | genis
+  allBrands: false, // popüler olmayan markaları da tara
   scanning: false,
   controller: null,
   items: [],

@@ -6,7 +6,7 @@
    ========================================================================== */
 'use strict';
 
-const VERSION = 'v13';
+const VERSION = 'v15';
 const CORE_CACHE = `eniyitel-core-${VERSION}`;
 const RUNTIME_CACHE = `eniyitel-runtime-${VERSION}`;
 const RUNTIME_MAX_ENTRIES = 60;
@@ -24,6 +24,7 @@ const CORE_ASSETS = [
   '/icons/apple-touch-icon.png',
   '/theme-init.js',
   '/menu.js',
+  '/fonts.css',
   '/styles.css',
   '/weights.js',
   '/app.js',
@@ -52,6 +53,7 @@ const CORE_ASSETS = [
   '/js/ai.js',
   '/js/watchlist.js',
   '/js/watchlist-global.js',
+  '/js/watchlist-page.js',
   '/js/phone-page.js',
   '/js/asistan-page.js',
 ];
@@ -188,4 +190,23 @@ self.addEventListener('fetch', (event) => {
 
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
+});
+
+// Fiyat bildirimi tıklanınca ilgili telefon sayfasını aç / siteyi öne getir.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.path) || '/izleme.html';
+  event.waitUntil((async () => {
+    const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of clientList) {
+      if ('focus' in client) {
+        await client.focus();
+        if ('navigate' in client) {
+          try { await client.navigate(target); } catch { /* mevcut sekme kalsın */ }
+        }
+        return;
+      }
+    }
+    await self.clients.openWindow(target);
+  })());
 });

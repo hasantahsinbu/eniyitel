@@ -481,3 +481,87 @@ OpenRouter'a ek olarak **Token Harbor** (`https://tokenharbor.ai`, OpenAI uyumlu
 - **Tarayıcı (Chrome DevTools, `localhost:3000`):**
   - `/asistan.html`: durum etiketi "Ücretsiz modeller · yedekli · canlı akış"; sohbet isteği `/api/ai/chat/stream` 200 NDJSON ile tamamlandı, yanıt baloncuğu geldi, konsol temiz.
   - `/`: "Yapay zekâ ile ara" alanına "30 bin TL altı kamerası iyi Samsung telefon" yazılıp gönderildi; önizleme "30.000 ₺ altında, kamerası iyi Samsung telefonlar" + Kamera %70 / Fiyat-performans %30 çipleriyle geldi, konsol temiz.
+
+---
+
+## 15. Keşif Alt Yaş Sınırı 2019 ve Eski Modellerin Taranması (26 Aralık 2026)
+
+Keşif aşamasının alt yaş sınırı **2023 → 2019** olarak güncellendi; böylece 2019–2022 arasındaki ucuz modeller de taranabiliyor.
+
+- **`lib/config.js`:** `MIN_YEAR = 2019`. Marka başına aday sınırı `MAX_PER_BRAND = 60 → 120` yapıldı; aksi hâlde Samsung, Infinix, Tecno gibi 60'tan fazla yeni modeli olan markalarda 2019–2022 modelleri aday havuzuna hiç girmiyordu.
+- **`lib/pipeline.js`:** Fiyat ipucu olmayan 2019–2022 modelleri, aynı gruptaki daha yeni ipucusuz modellerden önce taranacak şekilde sıralandı (`legacyRank`). Böylece düşük bütçeli aramalarda eski/ucuz adaylar ilk 70 canlı tarama içinde yer alıyor.
+- **Dokümantasyon:** `README.md` keşif adımı 2019 ve 120 aday olarak güncellendi. `test/smoke.mjs` bu ayarları ve öncelik sırasını doğrulayan testle genişletildi.
+- **Menü taşması düzeltmesi:** Web fontu yüklendiğinde 10 sekmeli masaüstü başlık 1440 px'te 37 px taşıyordu. Header genişliği/gap ve sekme iç boşlukları sıkılaştırıldı, mobil menü kırılımı `1320 px`'e çekildi (`public/styles.css`, `public/menu.js`), service worker sürümü `v15` yapıldı.
+
+### 15.1 Test sonuçları
+
+- `npm test`: **102 / 102 geçti.**
+- **Canlı API:** `GET /api/recommend?brands=samsung&max=8000&live=1&batch=1` → 200; `candidates.total: 115` (önceden 60), `byBrand: [{ slug: "samsung", count: 115 }]`; ilk canlı tarama 2019–2022 önceliğiyle **2022 Samsung Galaxy M04** üzerinde çalıştı (0,7 sn, 1 canlı sorgu; Akakçe'de bu model için teklif dönmediğinden uygun sonuç 0).
+- **Tarayıcı (Chrome DevTools, `localhost:3000`):**
+  - `/sonuclar.html?brands=samsung&max=8000&live=1&batch=1`: "0 uygun model · 115 aday tarandı · 1 canlı sorgu · 0,7 sn" özeti görüntülendi, yatay taşma yok, konsol temiz.
+  - Header kontrolü: 1440, 1401, 1400, 1321 px masaüstü ve 1320, 1180, 390 px mobil genişliklerde `scrollWidth == innerWidth`, header taşması yok; 390 px'te menü düğmesi açılıyor, Asistan görünür ve `/asistan.html`'e bağlantı veriyor.
+- Sunucu yeni kodla `http://localhost:3000` adresinde çalışıyor (PID `16422`).
+
+---
+
+## 16. Yedi Aşamalı İyileştirme Paketi (26–27 Aralık 2026)
+
+Ekran görüntüsündeki 7 aşamanın tamamı uygulandı; tüm değişiklikler commit edilmeden çalışma kopyasında bırakıldı.
+
+### 16.1 Aşama 1 — 2019–2022 ucuz model sonuçları
+
+- **Esnek Akakçe eşleştirmesi:** `lib/akakce.js > lookupPrice` artık ilk sorgu sonuç döndürse bile eşleşme bulunamazsa alternatif sorgu biçimlerini denemeye devam eder (`maxQueries` 2 → 3). Samsung için “Galaxy” önekini atlayan, Xiaomi alt markalarında bağlantı ekini düşüren ek sorgular `priceQueries` içine eklendi.
+- **Arka plan fiyat doldurucu:** Yeni `lib/legacy-warmer.js`, fiyat ipucu olmayan/süresi dolmuş 2019–2022 modellerini marka bazlı dönüşümlü sırayla planlar ve sunucu açılışında + 15 dakikada bir nazikçe doldurur (Akakçe/GSMArena beklemedeyse çalışmaz, `LEGACY_WARMER_DISABLED=1` ile kapanır, tur başına `LEGACY_WARM_LIMIT` (varsayılan 12) model). Durum `/api/health > legacyPriceWarm` alanında.
+- **Şeffaf raporlama:** Tarama özeti ve boş sonuç ekranı `noPrice`, `outOfBudget`, `belowBudget`, `noSpecs`, `errors`, `skipped` sayılarını içerir; sonuç alt başlığı ve “Daha fazla model tara” metni bu sayıları gösterir.
+- **Otomatik bütçe önerisi:** Uygun model çıkmazsa taranan en ucuz bütçe-dışı modele göre önerilen üst sınır (`budgetSuggestion`) üretilir ve boş sonuç ekranındaki düğme tek tıkla yeni bütçeyle aramayı başlatır. Hızlı modda sonuç yoksa **daha geniş mod önerisi** (`modeSuggestion`) gösterilir.
+
+### 16.2 Aşama 2 — Kullanıcı seçmeli tarama modları
+
+- `lib/config.js` içine `SCAN_MODES` (hizli/dengeli/geniş), `normalizeScanMode` ve `resolveScanPlan` eklendi: mod + seçilen marka sayısına göre canlı model limiti ve dalga boyu otomatik hesaplanır (`MAX_LIVE_ENRICH` üst sınır korunur).
+- `lib/pipeline.js` `parseCriteria` artık `mode` ve `allBrands` parametrelerini okur; oturum/özet `mode`, `modeLabel`, `plan`, `liveLimit`, `skippedModels` alanlarını taşır. Marka seçilmemişse `allBrands=1` 35 markanın tamamını tarar.
+- Formda (index.html) **“Tarama genişliği”** adımı (3 kart) ve **“Popüler olmayan markaları da tara”** anahtarı; sonuç sayfasında kriter çubuğunda Hızlı/Dengeli/Geniş geçiş düğmeleri. `navigation.js`, `home.js`, `state.js`, `scan.js` ve CSS güncellendi; tarama ekranı aday bildiriminde modu ve canlı limiti yazıyor.
+
+### 16.3 Aşama 3 — AI kalitesi ve güvenilirlik
+
+- **Devre kesici:** `lib/ai.js` sağlayıcı başına hata sayacı tutar; `AI_CIRCUIT_FAILURES` (varsayılan 3) hatadan sonra sağlayıcı `AI_CIRCUIT_COOLDOWN_MS` (60 sn) boyunca “open” olur, yarım açık tek deneme yapılır. Sağlık `getAiProviderHealth()` ile `/api/ai/status` ve `/api/health`'te.
+- **Geri bildirim:** `POST /api/ai/feedback` anonim 👍/👎 sayaçlarını `data/ai-feedback.json`'a yazar (model/sağlayıcı kırılımı + isteğe bağlı kısa not, en fazla 100 kayıt). Asistan her yanıtın altında 👍/👎 düğmeleri gösterir.
+- **Kullanım/kalite paneli:** `GET /api/ai/usage` son 7 günün istek/token/başarı oranını (başarısız denemeler dahil) ve model kırılımını döner; asistan sayfasındaki panel bunları + geri bildirim sayaçlarını + açık devre uyarılarını gösterir.
+- **Yapılandırılmış yedek günlüğü:** `logAiEvent` tek satır JSON (provider_fallback, circuit_open, all_circuits_open) yazar; gizli bilgi taşımaz.
+- `resetAiState` devre durumunu da temizler; Türkçe kalite testleri (`test/smoke.mjs`) devre kesiciyi sahte ağla, geri bildirim/kullanım özetini geçici dosyalarla sınar.
+
+### 16.4 Aşama 4 — İzleme listesi: hedef fiyat ve bildirimler
+
+- İzleme kayıtlarına `targetPrice` alanı eklendi (`normalizeWatchItem` doğrular; `updateWatchlistItem` günceller/temizler).
+- İzleme sayfasında her kartta **hedef fiyat** girişi; fiyat hedefe inince “Hedef fiyata ulaştı” rozeti + tarayıcı bildirimi (Notification API, yoksa PWA service worker `showNotification`; `notificationclick` ilgili sayfayı açar). Fiyat düştüğünde “fiyatı düştü” bildirimi; aynı fiyat için tekrar bildirim `localStorage` dedupe ile engellenir.
+- Fiyat geçmişi özetine **30 günlük pencere** eklendi (`lib/price-history.js`): `low30Price`, `high30Price`, `low30d`, `is30DayLow`, `change30`, `change30Pct`, `windowDays`. Telefon SSR sayfası, detay modalı ve izleme kartları “Son 30 günün en düşük fiyatı” rozetini ve 30 günlük değişimi gösterir.
+- Toplu güncelleme ilerlemesi: araç çubuğunda ilerleme çubuğu + “x/y · tamam/hata” metni, kart düğmeleri tek tek güncelleniyor durumuna geçer.
+
+### 16.5 Aşama 5 — Performans
+
+- `/api/models` sayfalandırma (`limit`/`offset`, `total`, `hasMore`, `nextOffset`), ETag + `If-None-Match` 304 ve kısa bellek içi yanıt önbelleği (`MODELS_PAGE_SIZE` 60, `MODELS_HTTP_CACHE_MS` 15 sn, `Cache-Control: public, max-age=15, stale-while-revalidate=30`). Normal GET artık otomatik global tazeleme başlatmaz; kontrollü yenileme `POST /api/models/refresh` (marka bazlı) veya `?refresh=1&brand=` ile.
+- `lib/models.js > startLiveRefresh` marka bazlı ilerleme durumunu tutar (`getLiveStatus().progress`: hedefler, tamamlanan, güncellenen/başarısız markalar, marka başına durum).
+- Görseller: modeller detay/modal görsellerine `loading="lazy" decoding="async"` eklendi; mevcut `imgHtml`, izleme, tarama akışı zaten lazy/async.
+- Sıcak bellek: `lib/store.js` telefon kayıt önbelleği LRU'ya çevrildi (2500 kayıt, erişim sırası, tahliye sayacı); `getHotCacheStatus()` isabet oranıyla `/api/health`'te.
+
+### 16.6 Aşama 6 — Sürdürülebilirlik
+
+- **SW sürümü otomatik:** Sunucu `/sw.js` yanıtındaki `VERSION` değerini çekirdek varlıkların (sw.js dâhil) **sha256 içerik hash'inden** (`v-<12 hex>`) üretir; elle sürüm güncelleme bitti. `CORE_ASSETS` listesine `/js/watchlist-page.js` ve `/fonts.css` eklendi; `notificationclick` işleyicisi eklendi.
+- **E2E testleri:** `test/e2e.mjs` gerçek Chromium'u CDP ile sürer; 5 sayfa × 390 px/1280 px gezinti, `#finder-form`/`#criteria-chips`/`#ai-chat-form`/`#model-grid`/`#watch-grid` kontrolü, yatay taşma ve tarayıcı konsolu hatası denetimi. `npm run test:e2e`.
+- **Sahte ağ bütünleme testleri:** `test/integration.mjs` dış ağ isteklerini kesip gerçek sunucuyu kısa ömürlü portta başlatır; health, models sayfalama/ETag/304, sw sürümü, fonts.css + woff2, CSP, feedback/usage uçları, `/api/models/refresh` doğrulaması ve sahte ağ üzerinden AI parse sınar. `npm run test:integration`.
+- **Dizin stratejisi:** `lib/config.js > CACHE_DIR` (varsayılan `./.runtime`, `CACHE_DIR` ile özelleştirilebilir) katalog verisinden ayrı çalışma önbelleği köküdür; `.gitignore` kapsamında. Mevcut `data/` verileri korundu.
+
+### 16.7 Aşama 7 — Güvenlik ve bağımlılıklar
+
+- **Kendi fontlarımız:** Plus Jakarta Sans + Public Sans woff2 dosyaları `public/fonts/` altına indirildi (ağırlık başına aynı değişken font dosyası; 4 dosyaya indirgendi), `public/fonts.css` `@font-face` kurallarını içerir. Tüm 9 statik sayfa ve SSR telefon şablonu Google Fonts bağlantılarını kaldırıp `href="/fonts.css"` kullanır.
+- **CSP sıkılaştırma:** `style-src 'self'`, `style-src-elem 'self'`, `style-src-attr 'unsafe-inline'`, `font-src 'self' data:` — Google Fonts dış kaynağı ve satır içi `<style>` izni kalktı; JS ile üretilen `style` öznitelikleri ayrı yönergeyle çalışmaya devam eder.
+- **Yapılandırma doğrulama + genişletilmiş health:** `lib/config.js > validateConfig` port/host/live-limit/AI süreleri/SITE_URL/CACHE_DIR değerlerini denetler, sorunları raporlar; `/api/health` `config`, `catalog`, `hotCache`, `legacyPriceWarm`, `ai.providerHealth` alanlarını ekledi.
+- **Yapılandırılmış AI günlükleri:** sağlayıcı yedeği/devre olayları JSON satırlarını yazdırır (bkz. 16.3).
+
+### 16.8 Test sonuçları
+
+- `npm test`: **115 / 115 geçti** (yeni: tarama modu planı, kriter mode/allBrands, şeffaf özet kaynak kontrolleri, warmer plan/durum, yapılandırma doğrulama, devre kesici sahte ağ testi, geri bildirim + kullanım özeti, logAiEvent, hedef fiyat, 30 günlük fiyat penceresi, models sayfalama/ETag kaynak kontrolü, içerik hash SW sürümü, LRU önbellek durumu; güncellenen: CSP/font beklentileri, `display=optional` yerine `/fonts.css`).
+- `npm run test:integration`: **8 / 8 geçti** (health, models ETag/304 + sayfalama, sw sürüm `v-<hash>`, fonts.css/woff2, CSP, feedback/usage, models/refresh, sahte ağ AI parse).
+- `npm run test:e2e`: **11 / 11 geçti** (5 sayfa × mobil/masaüstü + konsol temizliği; ilk turda yakalanan `fmtNum` import eksikliği düzeltildi).
+- `git diff --check`: temiz.
+- Sunucu yeni kodla `http://localhost:3000` üzerinde yeniden başlatıldı; Chrome DevTools ile 390 px ve masaüstünde ana sayfa/sonuç/asistan/izleme gezintisi, taşma ve konsol kontrolleri tekrar doğrulandı.
+- **Kapsamlı GUI turu (27 Aralık):** Tüm sayfalar 390 px mobil ve 1280/1440 px masaüstünde gezildi; ana sayfa formu, AI ön ayarı, canlı tarama, “Daha fazla model tara”, Dengeli moda geçiş, boş sonuç bütçe önerisi ve tek tıkla genişletme, model arama/sayfalama/yıl filtresi/detay modalı, anket kategori filtresi, marka arama/hikâye açma, katlanabilir formu, efsane ve sözlük filtreleri, asistan yanıtı + 👍 geri bildirimi, izleme hedef fiyatı/30 gün rozetleri/toplu güncelleme/bildirim izni, telefon sayfası canlı güncelleme ve paylaşım doğrulandı; yatay taşma ve yeni konsol hatası görülmedi. Turda bulunan iki hata düzeltildi: `tl()` zaten `₺` döndürdüğü için bütçe önerisi ve izleme bildirimlerinde oluşan çift `₺` (`public/js/render.js`, `public/js/watchlist-page.js`) ve hedef fiyatı boş olan izleme kartında girişin `0` görünmesi (`hasTarget` kontrolü).

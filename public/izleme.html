@@ -16,9 +16,7 @@
   <link rel="icon" href="/icons/icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <script src="/theme-init.js"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Public+Sans:wght@400;500;600;700;800&display=optional" rel="stylesheet">
+  <link rel="stylesheet" href="/fonts.css">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body data-page="watchlist">
@@ -71,6 +69,7 @@
       <a href="efsaneler.html" class="nav-link">Efsaneler</a>
       <a href="markalar.html" class="nav-link">Marka Hikayeleri</a>
       <a href="sozluk.html" class="nav-link">Özellik Rehberi</a>
+      <a href="asistan.html" class="nav-link">Asistan</a>
       <a href="index.html#nasil" class="nav-link">Nasıl Çalışır?</a>
       <a href="index.html#kaynaklar" class="nav-link">Kaynaklar</a>
     </nav>
@@ -102,6 +101,9 @@
       <div class="watch-summary" id="watch-summary" aria-live="polite">Yükleniyor…</div>
       <div class="watch-toolbar-actions">
         <a class="btn-ghost btn-sm" href="/asistan.html"><svg class="ic"><use href="#i-spark"/></svg> <span>Asistana Sor</span></a>
+        <button type="button" class="btn-ghost btn-sm" id="watch-notify" aria-pressed="false">
+          <svg class="ic"><use href="#i-bolt"/></svg> <span id="watch-notify-label">Fiyat bildirimlerini aç</span>
+        </button>
         <button type="button" class="btn-ghost btn-sm" id="watch-refresh-all">
           <svg class="ic"><use href="#i-refresh"/></svg> <span>Tüm Fiyatları Güncelle</span>
         </button>
@@ -109,6 +111,11 @@
           <svg class="ic"><use href="#i-x"/></svg> <span>Listeyi Temizle</span>
         </button>
       </div>
+    </div>
+
+    <div class="watch-progress hidden" id="watch-progress" role="status" aria-live="polite">
+      <div class="watch-progress-bar"><i id="watch-progress-fill"></i></div>
+      <span id="watch-progress-text"></span>
     </div>
 
     <div id="watch-grid" class="watch-grid" aria-live="polite"></div>

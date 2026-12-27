@@ -4,6 +4,8 @@ node_modules/
 !.env.example
 data/polls.json
 data/ai-usage.json
+data/ai-feedback.json
+.runtime/
 # Geçici / günlük / yedek dosyaları ve arşivler repoya girmesin
 *.log
 *.tmp

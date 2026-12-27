@@ -124,6 +124,8 @@ export async function startSearch(criteria, { retry = false } = {}) {
   if (c.max != null) params.set('max', String(c.max));
   params.set('w', JSON.stringify(c.weights));
   if (c.foldable) params.set('foldable', '1');
+  params.set('mode', c.mode || state.scanMode || 'dengeli');
+  if (c.allBrands && !c.brands.length) params.set('allBrands', '1');
   if (c.live != null && c.live !== '') params.set('live', String(c.live));
 
   if (state.controller) state.controller.abort();
@@ -378,8 +380,12 @@ function onWarn(evt) {
 function onCandidates(evt) {
   state.scan.candidates = evt.total || 0;
   if (evt.sessionId) state.scan.sessionId = evt.sessionId;
+  state.scan.mode = evt.mode || state.scan.mode || 'dengeli';
+  state.scan.modeLabel = evt.modeLabel || null;
+  state.scan.maxLive = evt.maxLive || null;
   if (state.scan.stopRequested && !state.scan.stopSent) sendStopRequest();
-  $('#scan-message').textContent = `${evt.message || ''} Şimdi fiyatlar ve teknik özellikler kontrol ediliyor…`.trim();
+  const modeBit = evt.modeLabel ? `${evt.modeLabel} mod · en fazla ${fmtNum(evt.maxLive || 0)} model canlı taranacak. ` : '';
+  $('#scan-message').textContent = `${evt.message || ''} ${modeBit}Şimdi fiyatlar ve teknik özellikler kontrol ediliyor…`.trim();
   setProgress({ pct: 0, text: `${fmtNum(evt.total)} aday`, indeterminate: false });
 }
 
@@ -448,17 +454,32 @@ function onDone(evt) {
 
   let title;
   let message;
+  const transparentBits = [];
+  if (s.noPrice) transparentBits.push(`${fmtNum(s.noPrice)} modelde Akakçe'de fiyat bulunamadı`);
+  if (s.outOfBudget) transparentBits.push(`${fmtNum(s.outOfBudget)} model bütçenin üzerinde`);
+  if (s.belowBudget) transparentBits.push(`${fmtNum(s.belowBudget)} model bütçenin altında`);
+  if (s.noSpecs) transparentBits.push(`${fmtNum(s.noSpecs)} modelde teknik özellik alınamadı`);
+  if (s.errors) transparentBits.push(`${fmtNum(s.errors)} modelde veri hatası`);
+  if (s.skipped || s.skippedModels) transparentBits.push(`${fmtNum(s.skipped || s.skippedModels)} aday arama sınırının dışında kaldı`);
+  const transparentTail = transparentBits.length ? ` (${transparentBits.join(', ')})` : '';
   if (s.stopped) {
     title = 'Tarama durduruldu';
     message = `${s.scannedLive || 0} model canlı tarandı${s.remaining ? `, ${s.remaining} model taranmadı` : ''}. Aşağıda şu ana kadar bulunan sonuçlar var.`;
   } else if (s.hasMore) {
     title = s.eligible > 0 ? `${s.eligible} uygun telefon bulundu` : 'İlk dalga tamamlandı';
-    message = `${s.scannedLive || 0} model internetten canlı tarandı; ${s.remaining} model daha var. Daha iyi eşleşmeler için “Daha fazla model tara” düğmesini kullanabilirsin.`;
+    message = `${s.modeLabel ? s.modeLabel + ' mod: ' : ''}${s.scannedLive || 0} model internetten canlı tarandı; ${s.remaining} model daha var. Daha iyi eşleşmeler için “Daha fazla model tara” düğmesini kullanabilirsin.`;
+  } else if (s.eligible > 0) {
+    title = `${s.eligible} uygun telefon bulundu!`;
+    message = `${s.modeLabel ? s.modeLabel + ' mod: ' : ''}${s.scannedLive || 0} model internetten canlı tarandı${s.cachedHits ? `, ${s.cachedHits} model ağ hatası nedeniyle son kayıttan tamamlandı` : ''}${transparentTail}. En iyi eşleşmeler hazırlanıyor…`;
+  } else if (s.budgetSuggestion?.message) {
+    title = 'Uygun telefon bulunamadı';
+    message = s.budgetSuggestion.message;
+  } else if (s.modeSuggestion?.message) {
+    title = 'Uygun telefon bulunamadı';
+    message = s.modeSuggestion.message;
   } else {
-    title = s.eligible > 0 ? `${s.eligible} uygun telefon bulundu!` : 'Tarama tamamlandı';
-    message = s.eligible > 0
-      ? `${s.scannedLive || 0} model internetten canlı tarandı${s.cachedHits ? `, ${s.cachedHits} model ağ hatası nedeniyle son kayıttan tamamlandı` : ''}. En iyi eşleşmeler hazırlanıyor…`
-      : 'Kriterlere uyan bir model çıkmadı; önerileri birazdan göstereceğiz.';
+    title = 'Tarama tamamlandı';
+    message = `Kriterlere uyan bir model çıkmadı.${transparentTail ? ` Detay:${transparentTail.replace(/^\(|\)$/g, '')}` : ''} Önerileri birazdan göstereceğiz.`;
   }
   $('#scan-title').textContent = title;
   $('#scan-message').textContent = message;

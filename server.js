@@ -6,14 +6,19 @@ import path from 'node:path';
 import os from 'node:os';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
-import { PORT, HOST, PUBLIC_DIR, BRANDS, POPULAR_BRAND_COUNT, SITE_URL, MAX_LIVE_ENRICH } from './lib/config.js';
+import { PORT, HOST, PUBLIC_DIR, BRANDS, POPULAR_BRAND_COUNT, SITE_URL, MAX_LIVE_ENRICH, validateConfig, getCatalogInfo } from './lib/config.js';
 import { PRIORITIES, PROFILES } from './lib/scoring.js';
 import { parseCriteria, recommend, getPhoneDetail, stopRecommendSession, getScanSessionStats } from './lib/pipeline.js';
 import { getAkakceSourceStatus } from './lib/akakce.js';
 import { getGsmSourceStatus } from './lib/gsmarena.js';
+import { startLegacyPriceWarm, getLegacyWarmerStatus } from './lib/legacy-warmer.js';
 import { listModels, startLiveRefresh, getLiveStatus } from './lib/models.js';
 import { getPollResults, castVote } from './lib/polls.js';
-import { getAiStatus, parseQueryWithAi, explainPhones, chatWithAi, streamChatWithAi, checkRateLimit, flushAiUsage, AiError } from './lib/ai.js';
+import {
+  getAiStatus, parseQueryWithAi, explainPhones, chatWithAi, streamChatWithAi,
+  checkRateLimit, flushAiUsage, AiError, recordAiFeedback, getAiFeedbackSummary, getAiUsageSummary,
+  getAiProviderHealth,
+} from './lib/ai.js';
 import { loadEnv } from './lib/env.js';
 import { getPhonePageData, renderPhonePage, renderPhoneNotFound, renderRobotsTxt, renderSitemapXml } from './lib/phone-page.js';
 import { phonePath, parsePhonePath } from './lib/phone-url.js';
@@ -60,6 +65,47 @@ const apiRateLimiter = createRateLimiter({ windowMs: 60_000, maxBuckets: 5000 })
 const heavyRateLimiter = createRateLimiter({ windowMs: 10 * 60_000, maxBuckets: 5000 });
 const writeRateLimiter = createRateLimiter({ windowMs: 60_000, maxBuckets: 5000 });
 const LIVE_HARD_CAP = Number.isFinite(MAX_LIVE_ENRICH) ? Math.max(200, Math.floor(MAX_LIVE_ENRICH)) : 200;
+
+// /api/models için kısa süreli yanıt önbelleği + ETag (sayfalama destekli).
+const MODELS_PAGE_SIZE = Number.isFinite(Number(process.env.MODELS_PAGE_SIZE)) && Number(process.env.MODELS_PAGE_SIZE) >= 1
+  ? Math.min(500, Math.floor(Number(process.env.MODELS_PAGE_SIZE)))
+  : 60;
+const MODELS_HTTP_CACHE_MS = Number.isFinite(Number(process.env.MODELS_HTTP_CACHE_MS)) && Number(process.env.MODELS_HTTP_CACHE_MS) >= 0
+  ? Math.floor(Number(process.env.MODELS_HTTP_CACHE_MS))
+  : 15000;
+const modelsHttpCache = new Map();
+
+function pruneModelsHttpCache(now = Date.now()) {
+  for (const [key, entry] of modelsHttpCache) {
+    if (now - entry.at > MODELS_HTTP_CACHE_MS * 4) modelsHttpCache.delete(key);
+  }
+  while (modelsHttpCache.size > 80) {
+    const oldest = modelsHttpCache.keys().next().value;
+    if (oldest == null) break;
+    modelsHttpCache.delete(oldest);
+  }
+}
+
+async function getServiceWorkerVersion() {
+  const swFile = path.join(PUBLIC_DIR, 'sw.js');
+  const raw = await fsp.readFile(swFile, 'utf8');
+  const assets = [...(raw.match(/const CORE_ASSETS = \[([\s\S]*?)\];/) || ['', ''])[1].matchAll(/'([^']+)'/g)]
+    .map((m) => m[1])
+    .filter((asset) => asset.startsWith('/') && asset !== '/');
+  const hash = crypto.createHash('sha256');
+  hash.update(raw);
+  for (const asset of assets.sort()) {
+    const rel = asset.slice(1);
+    const file = path.normalize(path.join(PUBLIC_DIR, rel));
+    if (!file.startsWith(PUBLIC_DIR + path.sep)) continue;
+    try {
+      const content = await fsp.readFile(file);
+      hash.update(asset);
+      hash.update(content);
+    } catch { /* eksik varlık sürümü bozmasın */ }
+  }
+  return 'v-' + hash.digest('hex').slice(0, 12);
+}
 
 function envPositiveInt(name, fallback) {
   const n = Number(process.env[name]);
@@ -275,6 +321,22 @@ async function serveStatic(req, res, pathname) {
         : 'public, max-age=3600',
   };
   if (isServiceWorker) headers['Service-Worker-Allowed'] = '/';
+  if (isServiceWorker) {
+    // Sürümü elle güncellemek yerine çekirdek varlıkların içerik hash'inden türet.
+    try {
+      const version = await getServiceWorkerVersion();
+      const source = await fsp.readFile(file, 'utf8');
+      const body = Buffer.from(source.replace(/const VERSION = '[^']*';/, `const VERSION = '${version}';`), 'utf8');
+      headers['Content-Length'] = body.length;
+      res.writeHead(200, headers);
+      if (req.method === 'HEAD') { res.end(); return; }
+      res.end(body);
+      return;
+    } catch {
+      sendText(req, res, 500, 'text/plain; charset=utf-8', '500 · Dosya okunamadı');
+      return;
+    }
+  }
   const encoding = stat.size >= COMPRESS_MIN_BYTES && COMPRESSIBLE_EXT.has(ext) && !isServiceWorker
     ? negotiateEncoding(req.headers['accept-encoding'])
     : '';
@@ -574,6 +636,55 @@ async function handleRequest(req, res) {
     return;
   }
 
+  // AI yanıt geri bildirimi (👍/👎) — anonim sayaç + isteğe bağlı kısa not
+  if (req.method === 'POST' && pathname === '/api/ai/feedback') {
+    if (rejectUnsafePost(req, res)) return;
+    if (!enforceRateLimit(req, res, writeRateLimiter, 'write:', { max: settings.writePerMin },
+      'Çok fazla geri bildirim gönderildi. Biraz bekleyip tekrar dene.')) return;
+    let body;
+    try {
+      body = await readJsonBody(req, 4 * 1024);
+    } catch (err) {
+      json(res, err.status || 400, { error: err.status === 413 ? 'İstek çok büyük' : 'Geçersiz JSON' });
+      return;
+    }
+    const summary = await recordAiFeedback({
+      rating: body.rating,
+      provider: body.provider,
+      model: body.model,
+      note: body.note,
+      messageId: body.messageId,
+    });
+    if (!summary.ok) {
+      json(res, 400, { error: summary.error || 'Geçersiz geri bildirim' });
+      return;
+    }
+    json(res, 200, { ok: true, feedback: summary.feedback });
+    return;
+  }
+
+  // Belirli bir markanın (veya tümünün) katalog listesini kontrollü biçimde yenile
+  if (req.method === 'POST' && pathname === '/api/models/refresh') {
+    if (rejectUnsafePost(req, res)) return;
+    if (!enforceRateLimit(req, res, heavyRateLimiter, 'heavy:', { max: settings.heavyPer10Min },
+      'Çok fazla katalog yenileme isteği gönderildi. Biraz bekleyip tekrar dene.')) return;
+    let body;
+    try {
+      body = await readJsonBody(req, 4 * 1024);
+    } catch (err) {
+      json(res, err.status || 400, { error: err.status === 413 ? 'İstek çok büyük' : 'Geçersiz JSON' });
+      return;
+    }
+    const slug = String(body.brand || '').trim().toLowerCase();
+    if (slug && !BRANDS.some((b) => b.slug === slug)) {
+      json(res, 400, { error: 'Bilinmeyen marka', code: 'invalid_brand' });
+      return;
+    }
+    const result = startLiveRefresh({ force: true, slugs: slug ? [slug] : null });
+    json(res, 202, { ok: true, brand: slug || null, ...result });
+    return;
+  }
+
   // Çalışan dalga taramasını güvenle durdur (sonuçlar kısmi olarak döner)
   if (req.method === 'POST' && pathname === '/api/recommend/stop') {
     if (rejectUnsafePost(req, res)) return;
@@ -623,7 +734,19 @@ async function handleRequest(req, res) {
     const aiStatus = getAiStatus();
     json(res, 200, {
       ...aiStatus,
+      health: getAiProviderHealth(),
       fallback: aiStatus.fallbackProviders.length ? aiStatus.fallbackProviders.join(',') : 'normal',
+    });
+    return;
+  }
+
+  if (pathname === '/api/ai/usage') {
+    const [usage, feedback] = await Promise.all([getAiUsageSummary(), getAiFeedbackSummary()]);
+    json(res, 200, {
+      usage,
+      feedback,
+      providers: getAiProviderHealth(),
+      status: getAiStatus(),
     });
     return;
   }
@@ -640,10 +763,60 @@ async function handleRequest(req, res) {
       const since = rawSince != null && Number.isFinite(parsedSince) ? Math.max(2010, parsedSince) : 2020;
       const refresh = url.searchParams.get('refresh') === '1';
       const brandSlug = String(url.searchParams.get('brand') || '').replace(/[^a-z0-9-]/g, '');
-      startLiveRefresh({ force: refresh, slugs: brandSlug ? [brandSlug] : null });
-      const models = await listModels({ since });
-      const withPaths = models.map((m) => ({ ...m, path: phonePath(m.id, m.name) }));
-      json(res, 200, { since, count: models.length, models: withPaths, live: getLiveStatus() });
+      if (refresh || brandSlug) startLiveRefresh({ force: refresh, slugs: brandSlug ? [brandSlug] : null });
+      const rawLimit = url.searchParams.get('limit');
+      const rawOffset = url.searchParams.get('offset');
+      const limit = rawLimit != null && rawLimit !== ''
+        ? parseBoundedNumber(rawLimit, 1, 500) || MODELS_PAGE_SIZE
+        : MODELS_PAGE_SIZE;
+      const offset = rawOffset != null && rawOffset !== ''
+        ? parseBoundedNumber(rawOffset, 0, 1_000_000) || 0
+        : 0;
+      const cacheNow = Date.now();
+      const cacheKey = `${since}|${limit}|${offset}`;
+      let cached = modelsHttpCache.get(cacheKey);
+      const stamp = cached && cacheNow - cached.at < MODELS_HTTP_CACHE_MS;
+      if (!stamp) {
+        const models = await listModels({ since });
+        const total = models.length;
+        const page = models.slice(offset, offset + limit);
+        const withPaths = page.map((m) => ({ ...m, path: phonePath(m.id, m.name) }));
+        const stable = JSON.stringify({ since, total, count: withPaths.length, models: withPaths });
+        const etag = '"' + crypto.createHash('sha256').update(stable).digest('hex').slice(0, 24) + '"';
+        cached = {
+          at: cacheNow,
+          base: {
+            since, count: withPaths.length, total, limit, offset,
+            hasMore: offset + withPaths.length < total,
+            nextOffset: offset + withPaths.length < total ? offset + withPaths.length : null,
+            models: withPaths,
+          },
+          etag,
+        };
+        modelsHttpCache.set(cacheKey, cached);
+        pruneModelsHttpCache(cacheNow);
+      }
+      const extraHeaders = {
+        ETag: cached.etag,
+        'Cache-Control': 'public, max-age=15, stale-while-revalidate=30',
+      };
+      if (String(req.headers['if-none-match'] || '').split(',').map((s) => s.trim()).includes(cached.etag)) {
+        res.writeHead(304, extraHeaders);
+        if (req.method === 'HEAD') { res.end(); return; }
+        res.end();
+        return;
+      }
+      const payload = { ...cached.base, live: getLiveStatus() };
+      const raw = Buffer.from(JSON.stringify(payload), 'utf8');
+      const { body, encoding } = maybeCompress(req, res, raw);
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Length': body.length,
+        ...(encoding ? { 'Content-Encoding': encoding, Vary: 'Accept-Encoding' } : {}),
+        ...extraHeaders,
+      });
+      if (req.method === 'HEAD') { res.end(); return; }
+      res.end(body);
     } catch (err) {
       json(res, 500, { error: err.message });
     }
@@ -720,7 +893,8 @@ async function handleRequest(req, res) {
     const gsmState = gs.gsmarena.blocked && gs.reader.blocked
       ? 'cooldown'
       : gs.gsmarena.blocked ? 'reader-fallback' : 'ok';
-    const degraded = gsmState !== 'ok' || akakce.state !== 'ok';
+    const configCheck = validateConfig();
+    const degraded = gsmState !== 'ok' || akakce.state !== 'ok' || !configCheck.ok;
     json(res, 200, {
       ok: true,
       status: degraded ? 'degraded' : 'ok',
@@ -736,6 +910,16 @@ async function handleRequest(req, res) {
       inFlight: store.getInFlightStatus(),
       scanSessions: getScanSessionStats(),
       liveModels: getLiveStatus(),
+      legacyPriceWarm: getLegacyWarmerStatus(),
+      hotCache: store.getHotCacheStatus(),
+      ai: { ...getAiStatus(), providerHealth: getAiProviderHealth() },
+      config: {
+        ok: configCheck.ok,
+        issues: configCheck.issues,
+        warnings: configCheck.warnings,
+        settings: configCheck.settings,
+        catalog: getCatalogInfo(),
+      },
     });
     return;
   }
@@ -850,4 +1034,8 @@ server.listen(PORT, HOST, () => {
   startLiveRefresh();
   const liveTimer = setInterval(() => startLiveRefresh(), 10 * 60 * 1000);
   if (typeof liveTimer.unref === 'function') liveTimer.unref();
+  // 2019–2022 modellerinin fiyat ipuçlarını arka planda nazikçe doldur (kaynaklar beklemedeyse çalışmaz)
+  startLegacyPriceWarm();
+  const legacyTimer = setInterval(() => startLegacyPriceWarm(), 15 * 60 * 1000);
+  if (typeof legacyTimer.unref === 'function') legacyTimer.unref();
 });

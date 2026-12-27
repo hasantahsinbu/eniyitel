@@ -17,7 +17,10 @@ import { singleFlight } from '../lib/singleflight.js';
 import { parseCriteria, interleaveTasksByBrand, stopRecommendSession, getScanSessionStats } from '../lib/pipeline.js';
 import { listModels } from '../lib/models.js';
 import { POLLS, POLL_CATEGORIES, applyVote, buildPollPayload } from '../lib/polls.js';
-import { BRANDS } from '../lib/config.js';
+import {
+  BRANDS, MIN_YEAR, MAX_PER_BRAND, SCAN_MODES, normalizeScanMode, resolveScanPlan, validateConfig,
+} from '../lib/config.js';
+import { getLegacyWarmerStatus, planLegacyPriceHints } from '../lib/legacy-warmer.js';
 import { validatePhoneEntry } from '../lib/store.js';
 import { slugifyPhoneName, phonePath, parsePhonePath } from '../lib/phone-url.js';
 import {
@@ -34,6 +37,7 @@ import {
   getAiConfig, getAiStatus, checkRateLimit, resetAiState, extractJson,
   normalizeWeights, validateParsedCriteria, parseQueryWithAi, explainPhones, chatWithAi,
   streamChatWithAi, sanitizeChatContext, pickPreselectedPhones, AiError,
+  getAiProviderHealth, recordAiFeedback, getAiFeedbackSummary, getAiUsageSummary, logAiEvent,
 } from '../lib/ai.js';
 
 // Tarayıcıdaki yüzde ağırlık modelini (public/weights.js) Node içinde yükle
@@ -157,6 +161,12 @@ test('telefon kaydı doğrulaması bozuk kayıtları reddeder, geçerli kaydı n
   assert.deepEqual(validatePhoneEntry({ id: ' 11915 ', name: ' Galaxy S26 ' }), { id: '11915', name: 'Galaxy S26' });
   assert.deepEqual(validatePhoneEntry({ id: 42, specs: { name: 'Spec Adı' } }), { id: '42', name: 'Spec Adı' });
 });
+test('keşif alt yaş sınırı 2019 ve eski modeller aday havuzuna giriyor', () => {
+  assert.equal(MIN_YEAR, 2019, 'MIN_YEAR 2019 olmalı');
+  assert.ok(MAX_PER_BRAND >= 120, 'marka başına aday sınırı 2019+ listelerin tamamını kapsamalı');
+  const pipeSrc = fs.readFileSync(new URL('../lib/pipeline.js', import.meta.url), 'utf8');
+  assert.ok(pipeSrc.includes('legacyRank') && pipeSrc.includes('year < 2023'), '2019–2022 adayları için öncelik sırası yok');
+});
 test('.env.example kodda kullanılan tüm ortam değişkenlerini listeler', () => {
   const ex = fs.readFileSync(new URL('../.env.example', import.meta.url), 'utf8');
   const keys = new Set([...ex.matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map((m) => m[1]));
@@ -165,9 +175,11 @@ test('.env.example kodda kullanılan tüm ortam değişkenlerini listeler', () =
     'TOKENHARBOR_API_KEY', 'TOKENHARBOR_KEY', 'TOKENHARBOR_MODELS', 'TOKENHARBOR_MODEL', 'TOKENHARBOR_BASE_URL',
     'AI_ENABLED', 'AI_REQUEST_TIMEOUT_MS', 'AI_TOTAL_TIMEOUT_MS', 'AI_RETRY_DELAY_MS',
     'AI_PARSE_CACHE_MINUTES', 'AI_EXPLAIN_CACHE_HOURS', 'AI_RATE_LIMIT_PER_10MIN',
-    'AI_USAGE_DISABLED', 'AI_USAGE_FILE', 'PORT', 'HOST', 'DATA_DIR',
+    'AI_USAGE_DISABLED', 'AI_USAGE_FILE', 'AI_FEEDBACK_FILE', 'AI_CIRCUIT_FAILURES', 'AI_CIRCUIT_COOLDOWN_MS',
+    'PORT', 'HOST', 'DATA_DIR', 'CACHE_DIR',
     'GSM_MIN_INTERVAL', 'GSM_RETRIES', 'AKAKCE_MIN_INTERVAL', 'READER_MIN_INTERVAL', 'MAX_LIVE_ENRICH',
-    'LIVE_BATCH_SIZE', 'SITE_URL', 'TRUST_PROXY',
+    'LIVE_BATCH_SIZE', 'MODELS_PAGE_SIZE', 'MODELS_HTTP_CACHE_MS', 'LEGACY_WARMER_DISABLED', 'LEGACY_WARM_LIMIT',
+    'SITE_URL', 'TRUST_PROXY',
     'API_RATE_LIMIT_PER_MIN', 'HEAVY_RATE_LIMIT_PER_10MIN', 'WRITE_RATE_LIMIT_PER_MIN',
   ];
   for (const key of expected) assert.ok(keys.has(key), `.env.example eksik: ${key}`);
@@ -1067,6 +1079,7 @@ test('tüm sayfalarda ortak menü, yeni sekmeler ve mobil menü düğmesi var', 
     assert.ok(html.includes('efsaneler.html'), `${name}: Efsaneler bağlantısı yok`);
     assert.ok(html.includes('markalar.html'), `${name}: Marka Hikayeleri bağlantısı yok`);
     assert.ok(html.includes('sozluk.html'), `${name}: Özellik Rehberi bağlantısı yok`);
+    assert.ok(html.includes('href="asistan.html"'), `${name}: Asistan menü bağlantısı yok`);
     assert.ok(html.includes('src="/menu.js"'), `${name}: menu.js yüklenmiyor`);
     assert.ok(html.includes('id="i-menu"'), `${name}: menü ikonu yok`);
   }
@@ -1449,6 +1462,7 @@ test('Faz 4 arayüz bağlantıları: akış ucu, bağlam çubuğu, ön seçim ve
   const izleme = fs.readFileSync(new URL('../public/izleme.html', import.meta.url), 'utf8');
   assert.ok(izleme.includes('href="/asistan.html"'));
   const asistanHtml = fs.readFileSync(new URL('../public/asistan.html', import.meta.url), 'utf8');
+  assert.ok(asistanHtml.includes('<a href="asistan.html" class="nav-link active" aria-current="page">Asistan</a>'), 'asistan menüde aktif olmalı');
   for (const needle of ['id="ai-chat-log"', 'id="ai-chat-context"', 'id="ai-chat-form"', 'src="/js/asistan-page.js"', 'src="/js/watchlist-global.js"']) {
     assert.ok(asistanHtml.includes(needle), `asistan.html eksik: ${needle}`);
   }
@@ -1901,8 +1915,9 @@ test('güvenlik başlıkları katı CSP, çerçeve/referrer/permissions politika
     assert.equal(directives['default-src'], "'self'");
     assert.equal(directives['script-src'], "'self'");
     assert.equal(directives['script-src'].includes('unsafe-inline'), false);
-    assert.equal(directives['style-src'], "'self' 'unsafe-inline' https://fonts.googleapis.com");
-    assert.equal(directives['font-src'], "'self' https://fonts.gstatic.com data:");
+    assert.equal(directives['style-src'], "'self'");
+    assert.equal(directives['style-src-attr'], "'unsafe-inline'");
+    assert.equal(directives['font-src'], "'self' data:");
     assert.equal(directives['img-src'], "'self' data: https:");
     assert.equal(directives['connect-src'], "'self'");
     assert.equal(directives['object-src'], "'none'");
@@ -2378,7 +2393,9 @@ test('stil dosyası açık tema, odak halkası, içeriğe geç bağlantısı ve 
   assert.equal(renderSrc.includes('🏆'), false, 'karşılaştırmada emoji ikon kullanılmamalı');
   for (const page of ['index.html', 'sonuclar.html', 'efsaneler.html', 'katlanabilir.html', 'markalar.html', 'sozluk.html', 'modeller.html', 'izleme.html']) {
     const pageHtml = publicFile(page).toString('utf8');
-    assert.ok(pageHtml.includes('Plus+Jakarta+Sans') && pageHtml.includes('Public+Sans'), `${page}: yeni fontlar yüklenmeli`);
+    // Faz 7: fontlar artık kendi sunucumuzdan /fonts.css ile yüklenir (Google Fonts yok)
+    assert.ok(pageHtml.includes('href="/fonts.css"'), `${page}: yeni fontlar yüklenmeli`);
+    assert.equal(pageHtml.includes('fonts.googleapis.com'), false, `${page}: Google Fonts bağlantısı kalmamalı`);
     assert.equal(/family=(?:Sora|Manrope)/.test(pageHtml), false, `${page}: eski font kalmamalı`);
   }
 });
@@ -2439,7 +2456,335 @@ test('sonuç raporu düzeltmeleri kaynakta korunuyor (413, sıkıştırma, kota,
   assert.ok(watchSrc.includes('const ariaLabel = `${visible} · ${clean.name} · ${action}`'));
   const indexHtml = publicFile('index.html').toString('utf8');
   assert.equal(indexHtml.includes('ai-search-card hidden'), false, 'AI arama kartı ilk boyamada görünür olmalı (CLS)');
-  assert.ok(indexHtml.includes('display=optional'));
+  // Faz 7: Google Fonts yerine kendi barındırdığımız font CSS'i kullanılır
+  assert.ok(indexHtml.includes('href="/fonts.css"'), 'index.html kendi font CSS’ini yüklemeli');
+  assert.equal(indexHtml.includes('fonts.googleapis.com'), false, 'index.html Google Fonts’a bağlanmamalı');
+  const fontsCss = publicFile('fonts.css').toString('utf8');
+  assert.ok(fontsCss.includes("@font-face") && fontsCss.includes('url("/fonts/'), 'fonts.css @font-face kuralları içermeli');
+  for (const font of ['plus-jakarta-sans-latin.woff2', 'public-sans-latin.woff2']) {
+    assert.ok(fs.existsSync(new URL('../public/fonts/' + font, import.meta.url)), `eksik font dosyası: ${font}`);
+    assert.ok(fontsCss.includes(font), `fonts.css fontu referans etmeli: ${font}`);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* Faz 1–2: tarama modları, şeffaflık, arka plan fiyat doldurma         */
+/* ------------------------------------------------------------------ */
+
+test('tarama modları tanımlıdır; mod + marka sayısına göre canlı plan hesaplanır', () => {
+  assert.deepEqual(Object.keys(SCAN_MODES).sort(), ['dengeli', 'genis', 'hizli']);
+  assert.equal(normalizeScanMode('HIZLI'), 'hizli');
+  assert.equal(normalizeScanMode('geniş'), 'genis');
+  assert.equal(normalizeScanMode('bilinmeyen'), 'dengeli');
+
+  const tek = resolveScanPlan('hizli', 1);
+  assert.equal(tek.mode, 'hizli');
+  assert.ok(tek.maxLive >= SCAN_MODES.hizli.minLive && tek.maxLive <= SCAN_MODES.hizli.maxLive);
+
+  const cokMarka = resolveScanPlan('genis', 35);
+  assert.equal(cokMarka.maxLive, SCAN_MODES.genis.maxLive);
+  assert.ok(cokMarka.batch <= 30);
+
+  const azMarka = resolveScanPlan('genis', 2);
+  assert.ok(azMarka.maxLive < cokMarka.maxLive, 'az markada boşuna geniş plan yapılmamalı');
+
+  const capped = resolveScanPlan('genis', 35, { maxLiveCap: 90 });
+  assert.equal(capped.maxLive, 90, 'MAX_LIVE_ENRICH üst sınırı korunmalı');
+});
+
+test('kriter çözümleme mode/allBrands parametrelerini taşır', () => {
+  const c = parseCriteria({ mode: 'GENIS', allBrands: '1', brands: 'samsung, bilinmeyen' });
+  assert.equal(c.mode, 'genis');
+  assert.equal(c.allBrands, true);
+  assert.deepEqual(c.brands, ['samsung']);
+  const varsayilan = parseCriteria({});
+  assert.equal(varsayilan.mode, 'dengeli');
+  assert.equal(varsayilan.allBrands, false);
+});
+
+test('tarama özeti şeffaf istatistik alanları içerir (kaynak kontrolü)', () => {
+  const src = fs.readFileSync(new URL('../lib/pipeline.js', import.meta.url), 'utf8');
+  for (const token of [
+    'lowestOutOfBudget', 'highestBelowBudget', 'buildBudgetSuggestion', 'budgetSuggestion',
+    'modeSuggestion', 'skippedModels', 'modeLabel',
+  ]) {
+    assert.ok(src.includes(token), `pipeline.js eksik: ${token}`);
+  }
+  const scanSrc = publicFile('js/scan.js').toString('utf8');
+  for (const token of ['noPrice', 'outOfBudget', 'budgetSuggestion?.message', 'modeSuggestion?.message']) {
+    assert.ok(scanSrc.includes(token), `scan.js eksik: ${token}`);
+  }
+});
+
+test('arka plan fiyat doldurucu planlar ve durum raporlar (ağsız)', async () => {
+  const st = getLegacyWarmerStatus();
+  for (const key of ['running', 'runs', 'scanned', 'found', 'missed', 'errors', 'queued', 'minYear', 'maxYear']) {
+    assert.ok(Object.hasOwn(st, key), `warmer durumu eksik: ${key}`);
+  }
+  assert.equal(st.minYear, 2019);
+  assert.equal(st.maxYear, 2022);
+  const rows = await planLegacyPriceHints({ limit: 3 });
+  assert.ok(Array.isArray(rows));
+  assert.ok(rows.length <= 3);
+  for (const row of rows) {
+    assert.ok(row.id && row.name);
+    assert.ok(row.year >= 2019 && row.year <= 2022);
+  }
+  const serverSrc = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.ok(serverSrc.includes('startLegacyPriceWarm'), 'sunucu açılışında arka plan doldurucu yok');
+  assert.ok(serverSrc.includes('getLegacyWarmerStatus'), 'health warmer durumu raporlamıyor');
+});
+
+test('yapılandırma doğrulaması geçersiz ortam değerlerini raporlar', () => {
+  const ok = validateConfig({ PORT: '3000', HOST: '0.0.0.0' });
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.issues, []);
+  assert.equal(ok.settings.port, 3000);
+  const bad = validateConfig({ PORT: 'abc', MAX_LIVE_ENRICH: '999999', SITE_URL: 'not-a-url' });
+  assert.equal(bad.ok, false);
+  assert.ok(bad.issues.length >= 2);
+  assert.equal(bad.settings.port, 3000, 'geçersiz PORT güvenli varsayılana dönmeli');
+  assert.equal(bad.settings.maxLiveEnrich, 70);
+  const healthSrc = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.ok(healthSrc.includes('validateConfig'), 'health yapılandırma doğrulaması kullanmalı');
+  assert.ok(healthSrc.includes('getCatalogInfo'));
+});
+
+/* ------------------------------------------------------------------ */
+/* Faz 3: devre kesici, geri bildirim, kullanım paneli                  */
+/* ------------------------------------------------------------------ */
+
+await testAsync('AI devre kesici: arızalı sağlayıcı soğumaya girer, istekler yedeğe düşer', async () => {
+  const snap = snapshotAiEnv();
+  const originalFetch = globalThis.fetch;
+  try {
+    setAiTestEnv({
+      OPENROUTER_MODELS: 'kirik:free',
+      TOKENHARBOR_API_KEY: 'test-th-key',
+      TOKENHARBOR_MODELS: 'yedek:free',
+      AI_CIRCUIT_FAILURES: '2',
+      AI_CIRCUIT_COOLDOWN_MS: '60000',
+      AI_REQUEST_TIMEOUT_MS: '800',
+      AI_TOTAL_TIMEOUT_MS: '30000',
+    });
+    resetAiState();
+    const orCalls = [];
+    globalThis.fetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      if (String(url).includes('openrouter')) {
+        orCalls.push(body.model);
+        return mockJsonResponse(429, { error: { message: 'temporarily rate-limited upstream' } });
+      }
+      return mockJsonResponse(200, chatCompletion({
+        content: '```json\n{"min":null,"max":25000,"brands":[],"foldable":false,"profile":null,"weights":{"value":100},"interpretation":"25.000 ₺ altı dengeli seçenek.","confidence":0.8}\n```',
+      }));
+    };
+    const first = await parseQueryWithAi('25 bin liraya kadar telefon');
+    assert.equal(first.source, 'ai');
+    assert.equal(first.provider, 'tokenharbor', 'başarısız sağlayıcıdan yedeğe düşülmeli');
+    let open = getAiProviderHealth().find((h) => h.provider === 'openrouter');
+    assert.equal(open.state, 'half-open', 'tek isteklik arıza devreyi hemen kapatmaz');
+
+    orCalls.length = 0;
+    // İkinci istek: yarım açık devre tekrar denenir, yine düşer -> devre tam açık
+    await parseQueryWithAi('30 bin liraya kadar telefon');
+    assert.ok(orCalls.length >= 1, 'yarım açık devre bir kez denenmeli');
+    open = getAiProviderHealth().find((h) => h.provider === 'openrouter');
+    assert.equal(open.state, 'open');
+    assert.ok(open.cooldownRemainingMs > 0);
+
+    orCalls.length = 0;
+    await parseQueryWithAi('35 bin liraya kadar telefon');
+    assert.equal(orCalls.length, 0, 'açık devre yeni istek denememeli');
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetAiState();
+    restoreAiEnv(snap);
+  }
+});
+
+await testAsync('AI geri bildirimi ve kullanım özeti kaydedilip okunur', async () => {
+  const snap = snapshotAiEnv();
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'eniyitel-ai-'));
+  try {
+    setAiTestEnv({
+      AI_USAGE_FILE: path.join(tmp, 'usage.json'),
+      AI_FEEDBACK_FILE: path.join(tmp, 'feedback.json'),
+    });
+    const fb1 = await recordAiFeedback({ rating: 'up', provider: 'tokenharbor', model: 'yedek:free', note: 'güzel yanıt' });
+    assert.equal(fb1.ok, true);
+    assert.equal(fb1.feedback.up, 1);
+    const bad = await recordAiFeedback({ rating: 'yanlis' });
+    assert.equal(bad.ok, false);
+    await recordAiFeedback({ rating: 'down', provider: 'openrouter', model: 'a:free' });
+    const fbSummary = await getAiFeedbackSummary();
+    assert.equal(fbSummary.up, 1);
+    assert.equal(fbSummary.down, 1);
+    assert.equal(fbSummary.total, 2);
+    assert.ok(fbSummary.byModel.some((m) => m.key === 'yedek:free' && m.up === 1));
+
+    // Başarı/hata sayaçları: dosyaya elle yaz, özet doğru toplamalı
+    fs.writeFileSync(path.join(tmp, 'usage.json'), JSON.stringify({
+      [new Date().toISOString().slice(0, 10)]: {
+        requests: 3, attempts: 2, successes: 3, failures: 2, promptTokens: 100, completionTokens: 50,
+        models: {
+          'tokenharbor/yedek:free': { requests: 2, attempts: 2, successes: 2, failures: 2, promptTokens: 80, completionTokens: 40 },
+          'a:free': { requests: 1, attempts: 0, successes: 1, failures: 0, promptTokens: 20, completionTokens: 10 },
+        },
+      },
+    }));
+    const usage = await getAiUsageSummary({ days: 7 });
+    assert.equal(usage.totals.successes, 3);
+    assert.equal(usage.totals.failures, 2);
+    assert.equal(usage.totals.successRate, 60);
+    assert.ok(usage.models.some((m) => m.model === 'tokenharbor/yedek:free' && m.successRate === 50));
+
+    const serverSrc = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+    for (const token of ["'/api/ai/feedback'", "recordAiFeedback", "getAiFeedbackSummary", "getAiUsageSummary", "getAiProviderHealth"]) {
+      assert.ok(serverSrc.includes(token), `server.js AI panel ucu eksik: ${token}`);
+    }
+    const pageSrc = publicFile('js/asistan-page.js').toString('utf8');
+    for (const token of ['data-chat-feedback', "sendFeedback", '/api/ai/usage', 'ai-usage-panel']) {
+      assert.ok(pageSrc.includes(token), `asistan-page.js eksik: ${token}`);
+    }
+  } finally {
+    restoreAiEnv(snap);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('yapılandırılmış AI olay günlüğü gizli bilgi taşımaz ve JSON yazar', () => {
+  const logs = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => logs.push(args.join(' '));
+  try {
+    logAiEvent('provider_fallback', { from: 'openrouter', to: 'tokenharbor', code: 'ai_unavailable' });
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.equal(logs.length, 1);
+  const line = logs[0];
+  assert.ok(line.startsWith('[ai] {'));
+  const parsed = JSON.parse(line.slice('[ai] '.length));
+  assert.equal(parsed.event, 'provider_fallback');
+  assert.equal(parsed.from, 'openrouter');
+});
+
+/* ------------------------------------------------------------------ */
+/* Faz 4: izleme listesi hedef fiyat + 30 gün rozetleri                 */
+/* ------------------------------------------------------------------ */
+
+test('izleme listesi hedef fiyat alanını saklar ve temizler', () => {
+  const map = new Map();
+  const fakeStorage = {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => { map.set(k, String(v)); },
+    removeItem: (k) => { map.delete(k); },
+    clear: () => { map.clear(); },
+  };
+  const prev = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { value: fakeStorage, configurable: true, writable: true });
+  try {
+    const base = { id: '123', name: 'Test Telefon', price: 25000 };
+    const withTarget = Watch.normalizeWatchItem({ ...base, targetPrice: '22000' });
+    assert.equal(withTarget.targetPrice, 22000);
+    const invalid = Watch.normalizeWatchItem({ ...base, targetPrice: 'abc' });
+    assert.equal(invalid.targetPrice, null);
+    const low = Watch.normalizeWatchItem({ ...base, targetPrice: 500 });
+    assert.equal(low.targetPrice, null, '1000 ₺ altı hedef fiyat kabul edilmez');
+
+    const list = [{ ...base, targetPrice: 20000, addedAt: 1 }];
+    assert.ok(Watch.saveWatchlist(list));
+    assert.equal(Watch.updateWatchlistItem('123', { targetPrice: 18000 }), true);
+    assert.equal(Watch.loadWatchlist()[0].targetPrice, 18000);
+    assert.equal(Watch.updateWatchlistItem('123', { targetPrice: null }), true);
+    assert.equal(Watch.loadWatchlist()[0].targetPrice, null);
+    assert.equal(Watch.updateWatchlistItem('123', { targetPrice: 15000 }), true);
+    assert.equal(Watch.loadWatchlist()[0].targetPrice, 15000);
+    Watch.saveWatchlist([]);
+  } finally {
+    if (prev) Object.defineProperty(globalThis, 'localStorage', prev);
+    else delete globalThis.localStorage;
+  }
+});
+
+test('fiyat geçmişi özeti 30 günlük pencere ve en düşük rozetini üretir', () => {
+  const now = Date.now();
+  const day = 86400000;
+  const points = [
+    { t: now - 40 * day, price: 30000, offerCount: 5 },
+    { t: now - 20 * day, price: 28000, offerCount: 4 },
+    { t: now - 10 * day, price: 31000, offerCount: 6 },
+    { t: now - 2 * day, price: 27000, offerCount: 3 },
+  ];
+  const s = summarizePriceHistory(points, { currentPrice: 26500, currentAt: now });
+  assert.equal(s.low30Price, 26500, 'güncel fiyat 30 gün penceresine dahildir');
+  assert.equal(s.is30DayLow, true, '26500 güncel fiyat 30 günün en düşüğü olmalı');
+  assert.ok(Number.isFinite(s.change30Pct));
+  assert.ok(s.windowDays === 30);
+
+  const rising = summarizePriceHistory([
+    { t: now - 40 * day, price: 20000 },
+    { t: now - 2 * day, price: 30000 },
+  ], { currentPrice: 31000, currentAt: now });
+  assert.equal(rising.is30DayLow, false);
+
+  const empty = summarizePriceHistory([], { currentPrice: null });
+  assert.equal(empty.is30DayLow, false);
+  assert.equal(empty.low30Price, null);
+
+  const watchPageSrc = publicFile('js/watchlist-page.js').toString('utf8');
+  for (const token of ['is30DayLow', 'low30Price', 'change30Pct', 'data-watch-target', 'targetPrice', 'Notification', 'watch-progress-fill', 'sendPriceNotification']) {
+    assert.ok(watchPageSrc.includes(token), `watchlist-page.js eksik: ${token}`);
+  }
+  const renderSrc = publicFile('js/render.js').toString('utf8');
+  assert.ok(renderSrc.includes('is30DayLow') && renderSrc.includes('30 gün en düşük'), 'detay fiyat geçmişinde 30 gün rozeti yok');
+  const phoneSrc = fs.readFileSync(new URL('../lib/phone-page.js', import.meta.url), 'utf8');
+  assert.ok(phoneSrc.includes('is30DayLow') && phoneSrc.includes('30 gün değişim'), 'SSR telefon sayfası 30 gün özeti yok');
+});
+
+/* ------------------------------------------------------------------ */
+/* Faz 5–6: /api/models sayfalama, SW sürümü, kontrollü yenileme         */
+/* ------------------------------------------------------------------ */
+
+test('server.js /api/models sayfalama + ETag + kısa önbellek kullanır', () => {
+  const src = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  for (const token of [
+    'MODELS_PAGE_SIZE', 'MODELS_HTTP_CACHE_MS', 'modelsHttpCache', 'if-none-match', 'ETag',
+    'hasMore', 'nextOffset', "'/api/models/refresh'", 'stale-while-revalidate',
+  ]) {
+    assert.ok(src.includes(token), `server.js models ucu eksik: ${token}`);
+  }
+  const modellerSrc = publicFile('modeller.js').toString('utf8');
+  assert.ok(modellerSrc.includes('fetchAllModels'), 'modeller.js sayfalanmış kataloğu birleştirmeli');
+});
+
+test('service worker sürümü içerik hash’inden üretilir', () => {
+  const src = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  for (const token of ['getServiceWorkerVersion', "createHash('sha256')", "replace(/const VERSION = '[^']*';/"]) {
+    assert.ok(src.includes(token), `server.js SW sürüm üretimi eksik: ${token}`);
+  }
+  const sw = publicFile('sw.js').toString('utf8');
+  assert.ok(/const VERSION = 'v\d+'|const VERSION = 'v-[0-9a-f]+'/.test(sw), 'sw.js VERSION yer tutucusu olmalı');
+  const listMatch = sw.match(/const CORE_ASSETS = \[([\s\S]*?)\];/);
+  const assets = [...listMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  for (const required of ['/js/watchlist-page.js', '/fonts.css']) {
+    assert.ok(assets.includes(required), `CORE_ASSETS eksik: ${required}`);
+  }
+  assert.ok(sw.includes("self.addEventListener('notificationclick'"), 'sw.js bildirim tıklaması yönetilmeli');
+});
+
+test('sıcak bellek önbelleği LRU durum raporlar', async () => {
+  const store = await import('../lib/store.js');
+  const st = store.getHotCacheStatus();
+  for (const key of ['phoneMem', 'phoneMemMax', 'listMem', 'hits', 'misses', 'evictions', 'hitRate']) {
+    assert.ok(Object.hasOwn(st, key), `hot cache durumu eksik: ${key}`);
+  }
+  assert.ok(st.phoneMem <= st.phoneMemMax);
+  const healthSrc = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.ok(healthSrc.includes('getHotCacheStatus'), 'health sıcak önbellek durumunu raporlamalı');
+  assert.ok(healthSrc.includes('legacyPriceWarm'), 'health arka plan doldurucuyu raporlamalı');
+  assert.ok(healthSrc.includes('providerHealth'), 'health AI sağlayıcı durumunu raporlamalı');
 });
 
 console.log(`\n${passed} test geçti${process.exitCode ? ' — bazı testler başarısız!' : '.'}\n`);

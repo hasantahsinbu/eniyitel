@@ -138,8 +138,12 @@ function resultsSubtitle() {
     `<b>${fmtNum(s.eligible)}</b> uygun model`,
     `${fmtNum(s.totalCandidates)} aday tarandı`,
     `${fmtNum(s.scannedLive || 0)} canlı sorgu`,
-    `${secs.toFixed(1).replace('.', ',')} sn`,
   ];
+  if (s.modeLabel) parts.push(`${esc(s.modeLabel)} mod`);
+  if (s.noPrice) parts.push(`${fmtNum(s.noPrice)} modelde fiyat yok`);
+  if (s.outOfBudget) parts.push(`${fmtNum(s.outOfBudget)} model bütçe dışı`);
+  if (s.skipped || s.skippedModels) parts.push(`${fmtNum(s.skipped || s.skippedModels)} aday atlandı`);
+  parts.push(`${secs.toFixed(1).replace('.', ',')} sn`);
   const updated = state.items.map((i) => i.price?.fetchedAt).filter(Boolean);
   const lastUpdate = updated.length ? Math.max(...updated) : s.timestamp;
   return `${parts.join(' <span class="sep">·</span> ')} <span class="sep">·</span> fiyatlar ${esc(fmtDate(lastUpdate))} itibarıyla`;
@@ -163,6 +167,8 @@ function renderMoreBar() {
     parts.push(`${fmtNum(s.scannedLive || 0)} model canlı tarandı`);
     parts.push(`${fmtNum(remaining)} model kaldı`);
     if (s.skipped) parts.push(`${fmtNum(s.skipped)} aday arama sınırının dışında`);
+    if (s.noPrice) parts.push(`${fmtNum(s.noPrice)} modelde fiyat bulunamadı`);
+    if (s.outOfBudget) parts.push(`${fmtNum(s.outOfBudget)} model bütçe dışı`);
     text.textContent = parts.filter(Boolean).join(' · ');
   }
   if (label) label.textContent = `Daha fazla model tara (+${fmtNum(next)})`;
@@ -187,8 +193,26 @@ export function renderResults() {
     const c = state.lastCriteria || {};
     const s = summary || {};
     const range = c.max != null ? (c.min ? `${tl(c.min)} – ${tl(c.max)}` : `${tl(c.max)}’ye kadar`) : 'fark etmez';
-    $('#empty-text').textContent = `Seçtiğin kriterlere uyan bir telefon bulunamadı (bütçe: ${range})${s.totalCandidates ? `. ${s.totalCandidates} aday tarandı` : ''}. Bütçeyi genişletmeyi ya da marka seçimini kaldırmayı dene.`;
-    $('#empty-widen').classList.toggle('hidden', c.max == null);
+    const details = [];
+    if (s.scannedLive != null && s.totalCandidates) details.push(`${fmtNum(s.scannedLive)} model canlı tarandı`);
+    if (s.noPrice) details.push(`${fmtNum(s.noPrice)} modelde Akakçe'de fiyat bulunamadı`);
+    if (s.outOfBudget) details.push(`${fmtNum(s.outOfBudget)} model bütçenin üzerinde`);
+    if (s.belowBudget) details.push(`${fmtNum(s.belowBudget)} model bütçenin altında`);
+    if (s.errors) details.push(`${fmtNum(s.errors)} modelde veri hatası`);
+    const detailTxt = details.length ? ` ${details.join('; ')}.` : '';
+    if (s.budgetSuggestion?.message) {
+      $('#empty-text').textContent = `${s.budgetSuggestion.message}${details.length ? ` (${details.join(', ')})` : ''}`;
+      const widen = $('#empty-widen');
+      if (widen) {
+        widen.classList.remove('hidden');
+        widen.textContent = `Bütçeyi ${tl(s.budgetSuggestion.suggestedMax)} yap ve tekrar dene`;
+      }
+    } else {
+      $('#empty-text').textContent = `Seçtiğin kriterlere uyan bir telefon bulunamadı (bütçe: ${range}).${detailTxt} Bütçeyi genişletmeyi ya da marka seçimini kaldırmayı dene.`;
+      const widen = $('#empty-widen');
+      if (widen) widen.textContent = 'Bütçeyi %25 genişlet ve tekrar dene';
+      $('#empty-widen').classList.toggle('hidden', c.max == null);
+    }
     $('#empty-clear').classList.toggle('hidden', !(c.brands && c.brands.length));
     updateCompareBar();
     return;
@@ -486,17 +510,24 @@ function renderDetailHistory(history) {
     : `${dir === 'down' ? '↓' : '↑'} ${tl(Math.abs(history.change))} (${fmtNum(Math.abs(history.changePct || 0), 1)}%)`;
   const recent = (history.points || []).slice(-6).reverse();
   const chart = history.svg ? `<div class="ph-chart-wrap">${history.svg}</div>` : '';
+  const low30 = history.low30Price != null ? tl(history.low30Price) : null;
+  const change30 = history.low30Price != null
+    ? `${history.change30 < 0 ? '↓' : history.change30 > 0 ? '↑' : '·'} ${tl(Math.abs(history.change30))} (${fmtNum(Math.abs(history.change30Pct || 0), 1)}%)`
+    : null;
   const recentHtml = recent.length
     ? `<div class="ph-table-wrap"><table class="ph-table"><thead><tr><th scope="col">Tarih</th><th scope="col">En düşük fiyat</th><th scope="col">Teklif</th></tr></thead><tbody>${recent.map((pt) => `<tr><td>${esc(fmtShortDate(pt.t))}</td><td><b>${esc(tl(pt.price))}</b></td><td>${pt.offerCount ? `${fmtNum(pt.offerCount)} teklif` : '—'}</td></tr>`).join('')}</tbody></table></div>`
     : '';
   return `<div class="dm-section price-history-section">
     <h4>${icon('chart')} Fiyat geçmişi <span style="text-transform:none;letter-spacing:0;font-weight:600">(Akakçe · ${fmtNum(history.count)} kayıt${history.spanDays ? ` · son ${fmtNum(history.spanDays)} gün` : ''})</span></h4>
+    ${history.is30DayLow ? `<div class="watch-badges"><span class="watch-badge low">${icon('chart')} Son 30 günün en düşük fiyatı</span></div>` : ''}
     <div class="ph-stats">
       <div class="ph-stat"><small>Güncel</small><b>${esc(tl(history.current))}</b><span>${esc(fmtShortDate(history.updatedAt || history.last?.t) || '')}</span></div>
       <div class="ph-stat"><small>En düşük</small><b>${esc(tl(history.lowest?.price))}</b><span>${esc(fmtShortDate(history.lowest?.t) || '')}</span></div>
       <div class="ph-stat"><small>En yüksek</small><b>${esc(tl(history.highest?.price))}</b><span>${esc(fmtShortDate(history.highest?.t) || '')}</span></div>
+      ${low30 ? `<div class="ph-stat"><small>30 gün en düşük</small><b>${esc(low30)}</b><span>${history.is30DayLow ? 'şu an en düşük' : 'son 30 gün'}</span></div>` : ''}
       <div class="ph-stat"><small>Ortalama</small><b>${esc(tl(history.average))}</b><span>${fmtNum(history.count)} nokta</span></div>
       <div class="ph-stat ph-change ${esc(dir)}"><small>İlk kayda göre</small><b>${esc(changeLabel)}</b><span>${esc(fmtShortDate(history.first?.t) || '')} → ${esc(fmtShortDate(history.updatedAt || history.last?.t) || '')}</span></div>
+      ${change30 ? `<div class="ph-stat ph-change ${history.change30 < 0 ? 'down' : history.change30 > 0 ? 'up' : 'flat'}"><small>30 gün değişim</small><b>${esc(change30)}</b><span>son 30 gün</span></div>` : ''}
     </div>
     ${chart || `<p class="phone-empty-note">Grafik için en az iki farklı fiyat kaydı gerekir. Fiyat her güncellendiğinde geçmiş burada birikir.</p>`}
     ${recentHtml}

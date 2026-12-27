@@ -15,9 +15,7 @@
   <link rel="icon" href="/icons/icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <script src="/theme-init.js"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Public+Sans:wght@400;500;600;700;800&display=optional" rel="stylesheet">
+  <link rel="stylesheet" href="/fonts.css">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body data-page="home">
@@ -80,6 +78,7 @@
       <a href="efsaneler.html" class="nav-link">Efsaneler</a>
       <a href="markalar.html" class="nav-link">Marka Hikayeleri</a>
       <a href="sozluk.html" class="nav-link">Özellik Rehberi</a>
+      <a href="asistan.html" class="nav-link">Asistan</a>
       <a href="#nasil" class="nav-link">Nasıl Çalışır?</a>
       <a href="#kaynaklar" class="nav-link">Kaynaklar</a>
     </nav>
@@ -179,12 +178,44 @@
             <button type="button" class="link-btn" id="brands-toggle" aria-expanded="false">Tüm markalar</button>
           </div>
           <div class="chips brand-chips" id="brand-chips" role="group" aria-label="Markalar"></div>
+          <label class="nonpopular-toggle" for="include-nonpopular">
+            <input type="checkbox" id="include-nonpopular">
+            <span>Popüler olmayan markaları da tara <small>(Umidigi, Doogee, Blackview vb. · toplam 35 marka)</small></span>
+          </label>
         </div>
 
-        <!-- 3. Profil -->
+        <!-- 3. Tarama genişliği -->
         <div class="step">
           <div class="step-head">
             <span class="step-no">3</span>
+            <div class="step-title">
+              <h2>Tarama genişliği</h2>
+              <p>Kaç modelin canlı taranacağını seç; dalga boyutu seçtiğin marka sayısına göre otomatik ayarlanır.</p>
+            </div>
+          </div>
+          <div class="scan-mode-grid" id="scan-mode-grid" role="radiogroup" aria-label="Tarama genişliği">
+            <button type="button" class="scan-mode-card" data-scan-mode="hizli" role="radio" aria-checked="false">
+              <span class="sm-icon"><svg class="ic"><use href="#i-bolt"/></svg></span>
+              <b>Hızlı</b>
+              <small>Daha az model, en hızlı sonuç</small>
+            </button>
+            <button type="button" class="scan-mode-card active" data-scan-mode="dengeli" role="radio" aria-checked="true">
+              <span class="sm-icon"><svg class="ic"><use href="#i-balance"/></svg></span>
+              <b>Dengeli</b>
+              <small>Hız ve kapsam dengesi (önerilen)</small>
+            </button>
+            <button type="button" class="scan-mode-card" data-scan-mode="genis" role="radio" aria-checked="false">
+              <span class="sm-icon"><svg class="ic"><use href="#i-globe"/></svg></span>
+              <b>Geniş</b>
+              <small>Daha çok model, daha geniş tarama</small>
+            </button>
+          </div>
+        </div>
+
+        <!-- 4. Profil -->
+        <div class="step">
+          <div class="step-head">
+            <span class="step-no">4</span>
             <div class="step-title">
               <h2>Nasıl bir kullanıcısın?</h2>
               <p>Bir profil seç; öncelik ağırlıklarını senin yerine ayarlayalım.</p>
@@ -193,10 +224,10 @@
           <div class="profile-grid" id="profile-grid" role="radiogroup" aria-label="Kullanım profili"></div>
         </div>
 
-        <!-- 4. Öncelikler -->
+        <!-- 5. Öncelikler -->
         <div class="step step-priorities" id="priorities-step">
           <div class="step-head">
-            <span class="step-no">4</span>
+            <span class="step-no">5</span>
             <div class="step-title">
               <h2>Önceliklerini ince ayarla <span class="custom-tag hidden" id="custom-tag">Özel seçim</span></h2>
               <p>Profil önceliklerini buradan değiştirebilirsin. Toplam her zaman %100 kalır.</p>

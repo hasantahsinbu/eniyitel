@@ -22,8 +22,23 @@ export function initHome() {
   renderBrands();
   renderProfiles();
   renderPriorities(); // satırları çizer + profil kartlarını ve özeti eşitler
+  renderScanModeUI();
   bindHomeEvents();
   initAiSearch();
+}
+
+/** Tarama genişliği kartlarını ve popüler olmayan markalar anahtarını durumla eşitler. */
+function renderScanModeUI() {
+  const grid = $('#scan-mode-grid');
+  if (grid) {
+    for (const card of grid.querySelectorAll('[data-scan-mode]')) {
+      const on = card.dataset.scanMode === state.scanMode;
+      card.classList.toggle('active', on);
+      card.setAttribute('aria-checked', String(on));
+    }
+  }
+  const nonPopular = $('#include-nonpopular');
+  if (nonPopular) nonPopular.checked = !!state.allBrands;
 }
 
 function restoreCriteriaFromUrl() {
@@ -56,6 +71,12 @@ function restoreCriteriaFromUrl() {
   }
   const p = params.get('p');
   if (p && state.profiles.some((x) => x.key === p)) state.lastProfileKey = p;
+  const mode = String(params.get('mode') || '').trim().toLowerCase();
+  if (['hizli', 'hızlı', 'genis', 'geniş', 'dengeli'].includes(mode)) {
+    state.scanMode = ['hizli', 'hızlı'].includes(mode) ? 'hizli' : ['genis', 'geniş'].includes(mode) ? 'genis' : 'dengeli';
+  }
+  const allBrands = String(params.get('allBrands') || '').toLowerCase();
+  if (allBrands) state.allBrands = ['1', 'true', 'yes', 'on'].includes(allBrands);
 }
 
 function bindHomeEvents() {
@@ -98,6 +119,19 @@ function bindHomeEvents() {
   $('#brands-toggle').addEventListener('click', () => {
     state.showAllBrands = !state.showAllBrands;
     renderBrands();
+  });
+
+  // Popüler olmayan markaları da tara
+  $('#include-nonpopular')?.addEventListener('change', (e) => {
+    state.allBrands = !!e.target.checked;
+  });
+
+  // Tarama genişliği
+  $('#scan-mode-grid')?.addEventListener('click', (e) => {
+    const card = e.target.closest('[data-scan-mode]');
+    if (!card) return;
+    state.scanMode = card.dataset.scanMode;
+    renderScanModeUI();
   });
 
   // Profiller

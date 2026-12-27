@@ -18,7 +18,7 @@ export function renderCriteriaBar(c) {
   if (c.foldable) chips.push(`<span class="crit-chip">${icon('display')} Model: <b>Katlanabilir</b></span>`);
   const brandTxt = c.brands.length
     ? (c.brands.length <= 3 ? c.brands.map((s) => state.brands.find((b) => b.slug === s)?.name || s).join(', ') : `${c.brands.length} marka`)
-    : c.foldable ? 'Tüm katlanabilir markalar' : 'Tüm popüler markalar';
+    : c.allBrands ? 'Tüm markalar' : c.foldable ? 'Tüm katlanabilir markalar' : 'Tüm popüler markalar';
   chips.push(`<span class="crit-chip">${icon('display')} Marka: <b>${esc(brandTxt)}</b></span>`);
   chips.push(`<span class="crit-chip">${icon('balance')} Profil: <b>${esc(c.profileName)}</b></span>`);
   const entries = Object.entries(c.weights).filter(([, w]) => w > 0).sort((a, b) => b[1] - a[1]);
@@ -27,6 +27,7 @@ export function renderCriteriaBar(c) {
   }
   if (entries.length > 4) chips.push(`<span class="crit-chip more">+${entries.length - 4} öncelik daha</span>`);
   wrap.innerHTML = chips.join('');
+  renderModeSwitch(c);
   const edit = $('#edit-search-btn');
   if (edit) edit.href = buildEditUrl(c);
   const fresh = $('#new-search-btn');
@@ -47,6 +48,19 @@ export function renderCriteriaBar(c) {
   document.title = (c.foldable ? 'Katlanabilir Telefon Sonuçları' : 'Sonuçlar') + ' · En İyi Tel';
 }
 
+/** Tarama genişliği geçişi: hızlı / dengeli / geniş modu aynı kriterlerle yeniden başlatır. */
+function renderModeSwitch(c) {
+  const box = $('#criteria-modes');
+  if (!box) return;
+  const modes = [
+    { key: 'hizli', label: 'Hızlı' },
+    { key: 'dengeli', label: 'Dengeli' },
+    { key: 'genis', label: 'Geniş' },
+  ];
+  const current = c.mode || 'dengeli';
+  box.innerHTML = modes.map((m) => `<button type="button" class="mode-pill ${m.key === current ? 'active' : ''}" data-rescan-mode="${m.key}" aria-pressed="${m.key === current}">${m.label}</button>`).join('');
+}
+
 export function bindResultsEvents() {
   $('#sort-select')?.addEventListener('change', (e) => {
     state.sort = e.target.value;
@@ -54,12 +68,21 @@ export function bindResultsEvents() {
   });
   $('#empty-widen')?.addEventListener('click', () => {
     const c = state.lastCriteria || {};
-    const next = { ...c, min: 0, max: c.max ? Math.ceil((c.max * 1.25) / 1000) * 1000 : null };
+    const suggestion = state.summary?.budgetSuggestion;
+    const next = suggestion?.params
+      ? { ...c, ...suggestion.params }
+      : { ...c, min: 0, max: c.max ? Math.ceil((c.max * 1.25) / 1000) * 1000 : null };
     location.href = buildResultsUrl(next);
   });
   $('#empty-clear')?.addEventListener('click', () => {
     const c = state.lastCriteria || {};
     location.href = buildResultsUrl({ ...c, brands: [] });
+  });
+  $('#criteria-modes')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-rescan-mode]');
+    if (!btn || state.scanning) return;
+    const c = state.lastCriteria || parseCriteriaFromUrl();
+    location.href = buildResultsUrl({ ...c, mode: btn.dataset.rescanMode });
   });
   $('#compare-open')?.addEventListener('click', openCompareModal);
   $('#compare-clear')?.addEventListener('click', () => {
